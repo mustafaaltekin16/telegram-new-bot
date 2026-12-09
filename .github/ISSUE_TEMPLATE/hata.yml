@@ -1,0 +1,38 @@
+name: Hata bildirimi
+description: Bot beklenmedik bir şey yaptı ya da bir şey çalışmıyor
+labels: [bug]
+body:
+  - type: textarea
+    id: ne-oldu
+    attributes:
+      label: Ne oldu?
+      description: Gördüğünüz davranış. Ekran görüntüsü eklenebilir.
+    validations:
+      required: true
+  - type: textarea
+    id: beklenen
+    attributes:
+      label: Ne bekliyordunuz?
+    validations:
+      required: true
+  - type: textarea
+    id: adimlar
+    attributes:
+      label: Nasıl tekrarlanır?
+      placeholder: |
+        1. `newsbot ...` çalıştırdım
+        2. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: İlgili log satırları
+      description: Token, API anahtarı, grup id'si ve kullanıcı id'lerini silerek yapıştırın.
+      render: text
+  - type: dropdown
+    id: ortam
+    attributes:
+      label: Nerede?
+      options:
+        - Sunucu (docker compose)
+        - Yerel (--dry-run)
+        - Testler / CI

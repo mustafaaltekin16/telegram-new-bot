@@ -1,0 +1,34 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Araç önbellekleri
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Gizli bilgiler: yalnızca .env.example repoya girer
+.env
+.env.*
+!.env.example
+
+# Çalışma verisi: veritabanı, yedekler, üretilen görseller
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Editör ve işletim sistemi
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db

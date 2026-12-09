@@ -1,0 +1,589 @@
+# Haber kaynakları. Yeni kaynak eklemek için bu listeye bir kayıt ekleyip süreci yeniden başlatın.
+# Eklemeden önce 'newsbot collect --dry-run' ile kaynağın çekildiğini doğrulayın.
+#
+#   kind             feed (RSS/Atom) | hn_algolia | hf_papers | cisa_kev | github_advisories
+#   group            Aynı kurumun kaynakları tek "bağımsız kaynak" sayılır (doğrulama puanı için).
+#   tier             1 = resmi kaynak (tek başına Manşet duyurusu üretebilir), 2 = diğerleri.
+#   section_hint     Kaynağın olağan bölümü (sections.yaml'daki kimlik); modele ipucu, bağlayıcı değil.
+#   mode: rollup     Haberler bekletilir, günde tek toplu haber olarak işlenir; asla duyuru olmaz.
+#   rollup_style     releases = sürüm aralığı başlığı, list = kayıt listesi (açıklar vb.).
+#   max_score        Bu kaynaktan gelen haberin alabileceği en yüksek puan.
+#   daily_cap        Günde en fazla bu kadar haber sınıflandırmaya gider (varsayılan 15).
+#   keywords_allow / keywords_deny   Başlıkta aranan regex'ler.
+#   allowed_link_hosts  Haber linki yalnızca bu alan adlarına gidebilir.
+
+sources:
+  # --- 1. kademe: resmi kaynaklar ---
+  - id: openai_news
+    poll_minutes: 15
+    name: OpenAI
+    kind: feed
+    url: https://openai.com/news/rss.xml
+    group: openai
+    section_hint: ai_models
+    tier: 1
+    allowed_link_hosts: [openai.com]
+
+  - id: google_ai_blog
+    poll_minutes: 15
+    name: Google AI Blog
+    kind: feed
+    url: https://blog.google/technology/ai/rss/
+    group: google
+    section_hint: ai_models
+    tier: 1
+    allowed_link_hosts: [blog.google]
+
+  - id: deepmind_blog
+    poll_minutes: 15
+    name: Google DeepMind
+    kind: feed
+    url: https://deepmind.google/blog/rss.xml
+    group: google
+    section_hint: ai_models
+    tier: 1
+    allowed_link_hosts: [deepmind.google]
+
+  # Anthropic'in resmi RSS'i yok; bu feed haber sayfasından üretilen gayriresmi bir kopyadır.
+  - id: anthropic_news
+    poll_minutes: 15
+    name: Anthropic
+    kind: feed
+    url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml
+    group: anthropic
+    section_hint: ai_models
+    tier: 1
+    allowed_link_hosts: [anthropic.com]
+
+  - id: claude_code_releases
+    name: Claude Code
+    kind: feed
+    url: https://github.com/anthropics/claude-code/releases.atom
+    group: anthropic
+    section_hint: ai_dev
+    tier: 1
+    mode: rollup
+    max_score: 7
+    rollup_url: https://github.com/anthropics/claude-code/releases
+    allowed_link_hosts: [github.com]
+
+  - id: openai_agents_releases
+    name: OpenAI Agents SDK
+    kind: feed
+    url: https://github.com/openai/openai-agents-python/releases.atom
+    group: openai
+    section_hint: ai_dev
+    tier: 1
+    mode: rollup
+    max_score: 7
+    rollup_url: https://github.com/openai/openai-agents-python/releases
+    allowed_link_hosts: [github.com]
+
+  # --- 2. kademe: topluluk ve yorum ---
+  - id: huggingface_blog
+    name: Hugging Face Blog
+    kind: feed
+    url: https://huggingface.co/blog/feed.xml
+    group: huggingface
+    section_hint: ai_models
+    tier: 2
+    max_score: 8
+    allowed_link_hosts: [huggingface.co]
+
+  - id: hacker_news
+    name: Hacker News
+    kind: hn_algolia
+    url: https://hn.algolia.com/api/v1/search_by_date
+    group: hacker_news
+    tier: 2
+    min_points: 150
+    queries: [LLM, Claude, OpenAI, Anthropic, Gemini, "AI agent"]
+
+  - id: hf_papers
+    name: Hugging Face Papers
+    kind: hf_papers
+    url: https://huggingface.co/api/daily_papers
+    group: hf_papers
+    section_hint: ai_models
+    tier: 2
+    min_upvotes: 30
+    max_score: 8
+    poll_minutes: 60
+
+  - id: simon_willison
+    name: Simon Willison
+    kind: feed
+    url: https://simonwillison.net/atom/everything/
+    group: simon_willison
+    section_hint: ai_dev
+    tier: 2
+    max_score: 7
+    keywords_allow:
+      - '\b(llm|llms|ai|claude|gpt|gemini|openai|anthropic|agent|agents|mcp|model|models|prompt)\b'
+
+  - id: latent_space
+    name: Latent Space
+    kind: feed
+    url: https://www.latent.space/feed
+    group: latent_space
+    tier: 2
+    max_score: 7
+    poll_minutes: 30
+    keywords_deny:
+      - '^\[AINews\]'   # günlük derlemeler birçok haberi tek kayıtta toplar, hikâye eşlemesini bozar
+
+  - id: interconnects
+    name: Interconnects
+    kind: feed
+    url: https://www.interconnects.ai/feed
+    group: interconnects
+    section_hint: ai_models
+    tier: 2
+    max_score: 7
+    poll_minutes: 30
+
+  # ===========================================================================
+  # 1. DALGA — 9 Aralık 2026'da eklendi (hepsi çekilerek doğrulandı)
+  # ===========================================================================
+
+  # --- Yapay Zeka: Modeller ve Araştırma ---
+  - id: anthropic_research
+    name: Anthropic Research
+    kind: feed
+    url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml
+    group: anthropic
+    section_hint: ai_models
+    tier: 1
+    poll_minutes: 15
+
+  - id: mistral_news
+    name: Mistral AI
+    kind: feed
+    url: https://mistral.ai/rss.xml
+    group: mistral
+    section_hint: ai_models
+    tier: 1
+    poll_minutes: 15
+
+  - id: nvidia_developer
+    name: NVIDIA Developer Blog
+    kind: feed
+    url: https://developer.nvidia.com/blog/feed
+    group: nvidia
+    section_hint: ai_models
+    tier: 2
+    max_score: 7
+    daily_cap: 4
+    poll_minutes: 30
+
+  # --- AI ile Geliştirme ---
+  - id: claude_changelog
+    name: Claude Changelog
+    kind: feed
+    url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_claude_changelog.xml
+    group: anthropic
+    section_hint: ai_dev
+    tier: 1
+    poll_minutes: 15
+
+  - id: anthropic_engineering
+    name: Anthropic Engineering
+    kind: feed
+    url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml
+    group: anthropic
+    section_hint: ai_dev
+    tier: 1
+    poll_minutes: 15
+
+  - id: claude_blog
+    name: Claude Blog
+    kind: feed
+    url: https://claude.com/blog/rss.xml
+    group: anthropic
+    section_hint: ai_dev
+    tier: 1
+    poll_minutes: 15
+
+  - id: github_changelog
+    name: GitHub Changelog
+    kind: feed
+    url: https://github.blog/changelog/feed/
+    group: github
+    section_hint: ai_dev
+    tier: 1
+    max_score: 8
+    daily_cap: 8
+    poll_minutes: 15
+
+  - id: cursor_changelog
+    name: Cursor Changelog
+    kind: feed
+    url: https://cursor.com/changelog/rss.xml
+    group: cursor
+    section_hint: ai_dev
+    tier: 1
+    max_score: 8
+    poll_minutes: 15
+
+  - id: mcp_blog
+    name: Model Context Protocol Blog
+    kind: feed
+    url: https://blog.modelcontextprotocol.io/index.xml
+    group: mcp
+    section_hint: ai_dev
+    tier: 1
+    poll_minutes: 15
+
+  # Sürüm feed'leri: günde tek toplu haber; ön sürümler (alpha, beta, nightly, preview, rc) atılır.
+  - id: openai_codex_releases
+    name: OpenAI Codex CLI
+    kind: feed
+    url: https://github.com/openai/codex/releases.atom
+    group: openai
+    section_hint: ai_dev
+    tier: 1
+    mode: rollup
+    max_score: 7
+    rollup_url: https://github.com/openai/codex/releases
+    allowed_link_hosts: [github.com]
+    keywords_deny: ['(?i)\b(alpha|beta|nightly|preview|canary|rc\.?\d*|dev\d*)\b']
+
+  - id: gemini_cli_releases
+    name: Gemini CLI
+    kind: feed
+    url: https://github.com/google-gemini/gemini-cli/releases.atom
+    group: google
+    section_hint: ai_dev
+    tier: 1
+    mode: rollup
+    max_score: 7
+    rollup_url: https://github.com/google-gemini/gemini-cli/releases
+    allowed_link_hosts: [github.com]
+    keywords_deny: ['(?i)\b(alpha|beta|nightly|preview|canary|rc\.?\d*|dev\d*)\b']
+
+  - id: ollama_releases
+    name: Ollama
+    kind: feed
+    url: https://github.com/ollama/ollama/releases.atom
+    group: ollama
+    section_hint: ai_dev
+    tier: 1
+    mode: rollup
+    max_score: 7
+    rollup_url: https://github.com/ollama/ollama/releases
+    allowed_link_hosts: [github.com]
+    keywords_deny: ['(?i)\b(alpha|beta|nightly|preview|canary|rc\.?\d*|dev\d*)\b']
+
+  # --- Yazılım Geliştirme ---
+  - id: python_blog
+    name: Python Insider
+    kind: feed
+    url: https://blog.python.org/feeds/posts/default
+    group: python
+    section_hint: software
+    tier: 1
+    poll_minutes: 15
+
+  - id: nodejs_blog
+    name: Node.js Blog
+    kind: feed
+    url: https://nodejs.org/en/feed/blog.xml
+    group: nodejs
+    section_hint: software
+    tier: 1
+    daily_cap: 3
+    poll_minutes: 15
+
+  - id: typescript_blog
+    name: TypeScript Blog
+    kind: feed
+    url: https://devblogs.microsoft.com/typescript/feed/
+    group: microsoft
+    section_hint: software
+    tier: 1
+    poll_minutes: 15
+
+  - id: dotnet_blog
+    name: .NET Blog
+    kind: feed
+    url: https://devblogs.microsoft.com/dotnet/feed/
+    group: microsoft
+    section_hint: software
+    tier: 1
+    max_score: 8
+    daily_cap: 4
+    poll_minutes: 15
+
+  - id: go_blog
+    name: The Go Blog
+    kind: feed
+    url: https://go.dev/blog/feed.atom
+    group: go
+    section_hint: software
+    tier: 1
+    poll_minutes: 15
+
+  - id: rust_blog
+    name: Rust Blog
+    kind: feed
+    url: https://blog.rust-lang.org/feed.xml
+    group: rust
+    section_hint: software
+    tier: 1
+    poll_minutes: 15
+
+  - id: inside_java
+    name: Inside Java
+    kind: feed
+    url: https://inside.java/feed.xml
+    group: java
+    section_hint: software
+    tier: 1
+    max_score: 8
+    daily_cap: 3
+    poll_minutes: 15
+
+  - id: spring_blog
+    name: Spring Blog
+    kind: feed
+    url: https://spring.io/blog.atom
+    group: spring
+    section_hint: software
+    tier: 1
+    max_score: 8
+    daily_cap: 4
+    poll_minutes: 15
+
+  - id: kotlin_blog
+    name: Kotlin Blog
+    kind: feed
+    url: https://blog.jetbrains.com/kotlin/feed/
+    group: jetbrains
+    section_hint: software
+    tier: 1
+    max_score: 8
+    poll_minutes: 15
+
+  - id: vscode_updates
+    name: Visual Studio Code
+    kind: feed
+    url: https://code.visualstudio.com/feed.xml
+    group: microsoft
+    section_hint: software
+    tier: 1
+    max_score: 8
+    poll_minutes: 15
+
+  - id: github_blog
+    name: GitHub Blog
+    kind: feed
+    url: https://github.blog/feed/
+    group: github
+    section_hint: software
+    tier: 1
+    max_score: 8
+    daily_cap: 5
+    poll_minutes: 15
+
+  - id: infoq
+    name: InfoQ
+    kind: feed
+    url: https://feed.infoq.com/
+    group: infoq
+    section_hint: software
+    tier: 2
+    max_score: 7
+    daily_cap: 8
+    poll_minutes: 30
+
+  - id: pragmatic_engineer
+    name: The Pragmatic Engineer
+    kind: feed
+    url: https://newsletter.pragmaticengineer.com/feed
+    group: pragmatic_engineer
+    section_hint: software
+    tier: 2
+    max_score: 7
+    poll_minutes: 30
+
+  - id: martin_fowler
+    name: Martin Fowler
+    kind: feed
+    url: https://martinfowler.com/feed.atom
+    group: martin_fowler
+    section_hint: software
+    tier: 2
+    max_score: 7
+    poll_minutes: 30
+
+  # Konu ayrımı olmadan, 300 puanı geçen HN hikâyeleri. 'hacker_news' ile aynı grup: tek kaynak sayılır.
+  - id: hn_front_page
+    name: Hacker News
+    kind: hn_algolia
+    url: https://hn.algolia.com/api/v1/search_by_date
+    group: hacker_news
+    tier: 2
+    min_points: 300
+    max_score: 8
+    daily_cap: 12
+    poll_minutes: 30
+
+  # --- Cloud, DevOps ve Veri ---
+  - id: kubernetes_blog
+    name: Kubernetes Blog
+    kind: feed
+    url: https://kubernetes.io/feed.xml
+    group: kubernetes
+    section_hint: cloud_devops
+    tier: 1
+    poll_minutes: 15
+
+  - id: cncf_blog
+    enabled: false   # 9 Aralık 2026: site otomatik istemcilere HTTP 403 dönüyor; engel aşılmaz, kaynak kapalı tutulur
+    name: CNCF
+    kind: feed
+    url: https://www.cncf.io/feed/
+    group: cncf
+    section_hint: cloud_devops
+    tier: 2
+    max_score: 7
+    daily_cap: 4
+    poll_minutes: 30
+
+  - id: docker_blog
+    enabled: false   # 9 Aralık 2026: site otomatik istemcilere HTTP 403 dönüyor; engel aşılmaz, kaynak kapalı tutulur
+    name: Docker Blog
+    kind: feed
+    url: https://www.docker.com/blog/feed/
+    group: docker
+    section_hint: cloud_devops
+    tier: 1
+    max_score: 8
+    daily_cap: 4
+    poll_minutes: 15
+
+  - id: aws_news_blog
+    name: AWS News Blog
+    kind: feed
+    url: https://aws.amazon.com/blogs/aws/feed/
+    group: aws
+    section_hint: cloud_devops
+    tier: 1
+    max_score: 8
+    daily_cap: 6
+    poll_minutes: 15
+
+  - id: azure_updates
+    name: Azure Updates
+    kind: feed
+    url: https://www.microsoft.com/releasecommunications/api/v2/azure/rss
+    group: microsoft
+    section_hint: cloud_devops
+    tier: 1
+    max_score: 7
+    daily_cap: 5
+    poll_minutes: 15
+
+  - id: google_cloud_blog
+    name: Google Cloud Blog
+    kind: feed
+    url: https://cloudblog.withgoogle.com/rss/
+    group: google
+    section_hint: cloud_devops
+    tier: 1
+    max_score: 7
+    daily_cap: 5
+    poll_minutes: 15
+
+  # --- Güvenlik ---
+  # Aktif olarak sömürülen açıklar; katalogdan yalnızca son günlerde eklenenler, günde tek toplu haber.
+  - id: cisa_kev
+    name: CISA KEV
+    kind: cisa_kev
+    url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+    group: cisa
+    section_hint: security
+    tier: 1
+    mode: rollup
+    rollup_style: list
+    rollup_url: https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+    max_score: 8
+    lookback_days: 14
+    poll_minutes: 180
+
+  # İncelenmiş kritik paket açıkları; kimlik doğrulamasız API (saatte 60 istek sınırı).
+  - id: github_advisories
+    name: GitHub Advisories
+    kind: github_advisories
+    url: https://api.github.com/advisories?type=reviewed&severity=critical&per_page=30
+    group: github_advisories
+    section_hint: security
+    tier: 1
+    mode: rollup
+    rollup_style: list
+    rollup_url: https://github.com/advisories?query=type%3Areviewed+severity%3Acritical
+    max_score: 8
+    ecosystems: [npm, pip, maven, go, nuget]
+    allowed_link_hosts: [github.com]
+    poll_minutes: 60
+
+  - id: the_hacker_news
+    name: The Hacker News
+    kind: feed
+    url: https://feeds.feedburner.com/TheHackersNews
+    group: the_hacker_news
+    section_hint: security
+    tier: 2
+    max_score: 8
+    daily_cap: 6
+    poll_minutes: 30
+
+  - id: openssf_blog
+    enabled: false   # 9 Aralık 2026: site otomatik istemcilere HTTP 403 dönüyor; engel aşılmaz, kaynak kapalı tutulur
+    name: OpenSSF
+    kind: feed
+    url: https://openssf.org/feed/
+    group: openssf
+    section_hint: security
+    tier: 2
+    max_score: 7
+    daily_cap: 3
+    poll_minutes: 30
+
+  # --- Sektör ve Gündem ---
+  - id: techmeme
+    name: Techmeme
+    kind: feed
+    url: https://www.techmeme.com/feed.xml
+    group: techmeme
+    section_hint: industry
+    tier: 2
+    max_score: 7
+    daily_cap: 8
+    poll_minutes: 30
+
+  - id: ars_technica_ai
+    name: Ars Technica AI
+    kind: feed
+    url: https://arstechnica.com/ai/feed/
+    group: ars_technica
+    section_hint: industry
+    tier: 2
+    max_score: 7
+    daily_cap: 5
+    poll_minutes: 30
+
+  # Türkiye teknoloji gündemi; yalnızca yazılım / yapay zeka ile ilgili başlıklar.
+  - id: webrazzi
+    name: Webrazzi
+    kind: feed
+    url: https://webrazzi.com/feed/
+    group: webrazzi
+    section_hint: industry
+    tier: 2
+    max_score: 6
+    daily_cap: 4
+    poll_minutes: 30
+    keywords_allow:
+      - '(?i)(yapay zek[aâ]|\byz\b|\bai\b|llm|yazılım|geliştirici|bulut|siber|veri merkezi|açık kaynak|chatgpt|openai|claude|gemini)'
+

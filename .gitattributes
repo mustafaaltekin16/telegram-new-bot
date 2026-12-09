@@ -1,0 +1,7 @@
+# Windows, macOS ve Linux'ta çalışan ekip için satır sonları repoda LF tutulur.
+* text=auto eol=lf
+
+*.ttf binary
+*.png binary
+*.jpg binary
+*.db  binary

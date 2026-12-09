@@ -1,0 +1,71 @@
+# Puanlama ve yayın ayarları. Burada yazmayan değerler için varsayılanlar src/newsbot/config.py
+# içindeki ScoringConfig sınıfındadır. Değişiklik için süreci yeniden başlatın.
+
+timezone: Europe/Istanbul
+
+# Manşet duyurusu (bildirimli): puan eşiği VE uygun olay tipi VE (resmi kaynak ya da en az 2 bağımsız kaynak).
+instant_threshold: 9
+instant_daily_cap: 3          # günde en fazla bu kadar duyuru
+instant_cooldown_minutes: 30
+quiet_start: "23:30"          # bu saatler arasında duyurular sessiz gönderilir
+quiet_end: "08:00"
+
+# Bölüm gönderileri: eşik ve günlük sınır bölüm başına sections.yaml içindedir.
+post_cap_bypass_score: 8      # bölümün günlük sınırı dolsa da bu puan ve üzeri paylaşılır
+post_max_wait_minutes: 180    # Türkçe metin bu sürede yazılamazsa gönderi kaynak dilindeki başlıkla gider
+
+# Uzun okuma: önemli haberler için 300-450 kelimelik Türkçe açıklama. Yalnızca bu puan ve üzeri,
+# günde en fazla bu kadar.
+longread_min_score: 8
+longread_daily_cap: 5
+longread_min_body_chars: 2000 # makale gövdesi bundan kısaysa uzun okuma yazılmaz
+longread_native: true         # yazı Telegram içinde açılır (bota özelden); false + Telegraph anahtarı = herkese açık sayfa
+longread_inline: false        # deneysel: yazı grupta, yalnızca düğmeye basana görünen mesaj olarak açılır
+
+# Günün Özeti (Manşet): son 24 saatte paylaşılanların en iyileri, her biri gönderisine linkli tek satır.
+digest_size: 10
+digest_max_per_section: 4
+digest_hour: 9
+rollup_hour: 8                # sürüm feed'lerinin günlük toplu haberi bu saatte hazırlanır
+digest_cover: true            # özetler, günün ilk haberini taşıyan üretilmiş bir kapak görseliyle gider
+
+# Haftanın Özeti (Manşet) ve "haftanın haberi" anketi (Sohbet). weekly_weekday: 0 = Pazartesi ... 6 = Pazar.
+weekly_digest: true
+weekly_weekday: 4
+weekly_hour: 17
+weekly_size: 8
+weekly_poll: true
+
+# Anlık akış: pay varken her haber beklemeden sınıflandırılır, yazılır ve bölümüne düşer. Günlük LLM
+# bütçesi güne eşit yayılmış sayılır; harcama bu çizginin en fazla "flow_burst" istek önüne geçebilir.
+# Pay tükenirse aşağıdaki biriktirme kurallarına dönülür. 0 = her zaman biriktir.
+flow_burst: 50
+
+# Görünüm
+post_images: true             # haber sayfasının kapak görseli gönderinin üstünde büyük gösterilir
+post_buttons: true            # kaynak / uzun okuma / tartışma linkleri gönderinin altında düğme olur
+
+# Türkçe yazar (pay yokken): bir grup (5 hikâye) dolunca, en eskisi bu kadar bekleyince ya da önemli haber olunca çalışır.
+writer_max_wait_minutes: 20
+
+# Sınıflandırma (triage, pay yokken): istek sayısını düşük tutmak için haberler biriktirilir.
+triage_min_pending: 12            # bu kadar haber birikince hemen çalışır
+triage_max_wait_minutes: 60       # en eski haber bu kadar bekleyince çalışır
+triage_tier1_wait_minutes: 10     # resmi kaynak haberi bu kadar bekleyince tek başına tetikler
+triage_max_batches_per_tick: 2
+
+# Yeni eklenen bir kaynağın ilk çekiminde en fazla bu kadar (son 24 saatin) haberi işlenir; gerisi
+# "görüldü" sayılır. Çok sayıda kaynak aynı anda eklendiğinde ilk gün sel olmasın diye düşük tutulur.
+bootstrap_max_items: 2
+
+# Üyelerin "Üyelerden" konusunda paylaştığı linkler
+share_daily_cap_per_user: 5   # bir üyenin günde yorumlanan link sayısı
+share_daily_cap: 25           # tüm üyeler için günlük üst sınır (LLM bütçesini korur)
+share_max_per_run: 3          # tek seferde işlenen link sayısı
+share_max_wait_hours: 6       # LLM bu sürede kullanılamazsa link yorumsuz kalır
+digest_shares: 5              # Günün Özeti'nde listelenen üye paylaşımı sayısı
+
+# Üyeler
+welcome_members: true         # gruba katılan üyeye Sohbet konusunda kısa bir karşılama yazılır
+follow_max_terms: 10          # bir üyenin takip edebileceği konu sayısı (/takip)
+follow_daily_cap: 20          # bir üyeye günde en fazla bu kadar takip bildirimi gider

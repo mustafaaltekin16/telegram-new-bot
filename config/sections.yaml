@@ -1,0 +1,150 @@
+# Gazetenin bölümleri ve etiketleri. Değişiklik için süreci yeniden başlatın.
+#
+#   id            Kodda ve veritabanında kullanılan kimlik; yayına başladıktan sonra değiştirmeyin.
+#   name          Telegram'daki konu adı ve özetteki bölüm başlığı.
+#   label         Kısa ad (Manşet duyurusunda görünür).
+#   description   Sınıflandırma modeline verilen tanım (İngilizce; model talimatları İngilizce izler).
+#   min_score     Bu bölümde paylaşılmak için gereken en düşük son puan.
+#   daily_cap     Günde en fazla bu kadar gönderi; sınır dolunca yalnızca çok yüksek puanlılar geçer.
+#   icon_color    Konu simgesinin rengi (Telegram'ın izin verdiği altı değerden biri).
+#   topic         Bölümün haberlerinin düştüğü haber konusu (news_topics içinden).
+#
+# Bölümler sınıflandırma, eşik ve özet başlıkları içindir; gruptaki konular news_topics'tir. news_topics
+# silinirse her bölüm kendi konusu olur. front_topic_name null ise Manşet yoktur: her haber konusu
+# sabah kendi Günün Özeti'ni alır, önemli haberin gönderisi bildirimli gider, tanıtım ve duyurular
+# Sohbet'e gider. Konu düzeni değişince 'newsbot setup-forum' (eski konuları silmek için --prune)
+# ve ardından 'newsbot brand' çalıştırın.
+
+front_topic_name: null
+shared_topic_name: "🔗 Linkler"
+chat_topic_name: "💬 Sohbet"
+
+news_topics:
+  - id: ai
+    name: "🧠 Yapay Zeka"
+    icon_color: 13338331
+  - id: tech
+    name: "💻 Yazılım ve Altyapı"
+    icon_color: 7322096
+
+# Okur kitlesi: sınıflandırma modeline "kim için önemli" sorusunun bağlamını verir.
+audience: >
+  A polyglot software organisation: teams work in all mainstream languages (Python, C#/.NET,
+  Java/Kotlin, JavaScript/TypeScript, Go and others). Infrastructure runs on Kubernetes and Docker
+  across AWS, Azure and Google Cloud. AI engineers build LLM applications and agents with Claude Code,
+  skills, MCP, agent frameworks and the Anthropic / OpenAI / Gemini APIs.
+
+sections:
+  - id: ai_models
+    name: "🧠 Yapay Zeka: Modeller ve Araştırma"
+    label: "Modeller ve Araştırma"
+    description: >
+      New AI models and model versions from labs (closed or open-weight), benchmarks, influential
+      research papers, lab announcements about model capabilities.
+    min_score: 6
+    daily_cap: 6
+    icon_color: 13338331
+    topic: ai
+
+  - id: ai_dev
+    name: "🤖 AI ile Geliştirme"
+    label: "AI ile Geliştirme"
+    description: >
+      Anything that changes how developers BUILD with AI: coding assistants and agents (Claude Code,
+      Copilot, Cursor, Codex, Gemini CLI), skills, MCP, agent frameworks and SDKs, model API changes
+      (features, pricing, rate limits, deprecations), cloud model services (Bedrock, Azure AI Foundry,
+      Vertex AI), techniques such as RAG, evals, prompt caching.
+    min_score: 6
+    daily_cap: 6
+    icon_color: 7322096
+    topic: ai
+
+  - id: software
+    name: "💻 Yazılım Geliştirme"
+    label: "Yazılım Geliştirme"
+    description: >
+      Programming languages, runtimes, frameworks and libraries (releases, roadmaps, deprecations),
+      developer tools (editors, IDEs, build and test tooling, Git and GitHub features), software
+      engineering practice and architecture.
+    min_score: 6
+    daily_cap: 6
+    icon_color: 9367192
+    topic: tech
+
+  - id: cloud_devops
+    name: "☁️ Cloud, DevOps ve Veri"
+    label: "Cloud ve DevOps"
+    description: >
+      Kubernetes, containers, cloud provider services (AWS, Azure, Google Cloud) other than AI model
+      services, CI/CD, infrastructure as code, observability, databases and data platforms.
+    min_score: 6
+    daily_cap: 6
+    icon_color: 16766590
+    topic: tech
+
+  - id: security
+    name: "🔐 Güvenlik"
+    label: "Güvenlik"
+    description: >
+      Vulnerabilities, exploits and incidents in ANY software developers use (languages, packages,
+      frameworks, tools, cloud, AI tooling), supply-chain attacks on package ecosystems, security
+      advisories that require patching. Security always wins over the other sections.
+    min_score: 7
+    daily_cap: 6
+    icon_color: 16478047
+    topic: tech
+
+  - id: industry
+    name: "🏢 Sektör ve Gündem"
+    label: "Sektör"
+    description: >
+      Technology business and policy: acquisitions, funding, pricing strategy, regulation, legal
+      cases, major company moves, the technology scene in Türkiye. Use only when no technical
+      section fits.
+    min_score: 7
+    daily_cap: 4
+    icon_color: 16749490
+    topic: tech
+
+# Etiketler: model bu listeden en fazla iki tane seçer; listede olmayan çıktı atılır.
+# Yalnızca küçük harf, rakam ve alt çizgi (Telegram hashtag'i olarak görünür).
+tags:
+  # diller ve çatılar
+  - python
+  - dotnet
+  - java
+  - kotlin
+  - javascript
+  - typescript
+  - nodejs
+  - go
+  - rust
+  - react
+  - angular
+  - spring
+  # altyapı
+  - kubernetes
+  - docker
+  - aws
+  - azure
+  - gcp
+  - github
+  - cicd
+  - observability
+  - database
+  - postgresql
+  # yapay zeka
+  - claude
+  - openai
+  - gemini
+  - mcp
+  - agent
+  - llm
+  - opensource_model
+  - rag
+  # araçlar ve konular
+  - vscode
+  - copilot
+  - cursor
+  - supply_chain
+  - cve

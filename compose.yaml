@@ -1,0 +1,29 @@
+services:
+  newsbot:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      # .env içindeki yerel geliştirme değerlerini konteynerde geçersiz kılar.
+      DATA_DIR: /data
+      CONFIG_DIR: /app/config
+      ENVIRONMENT: production
+    volumes:
+      - ./data:/data              # SQLite veritabanı ve yedekler; uid 10001 yazabilmeli
+      - ./config:/app/config:ro   # kaynak ve puanlama ayarları; değişince yeniden başlatın
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 400m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "python", "-m", "newsbot", "healthcheck"]
+      interval: 2m
+      timeout: 20s
+      retries: 3
+      start_period: 3m

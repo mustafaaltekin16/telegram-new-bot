@@ -1,0 +1,22 @@
+name: Özellik önerisi
+description: Yeni bir özellik, kaynak ya da iyileştirme
+labels: [enhancement]
+body:
+  - type: textarea
+    id: sorun
+    attributes:
+      label: Hangi ihtiyacı karşılıyor?
+      description: Okurun ya da yöneticinin bugün yaşadığı sorun.
+    validations:
+      required: true
+  - type: textarea
+    id: oneri
+    attributes:
+      label: Önerilen çözüm
+    validations:
+      required: true
+  - type: textarea
+    id: maliyet
+    attributes:
+      label: LLM kotasına etkisi
+      description: Proje ücretsiz katmanda çalışır. Öneri günlük Gemini istek sayısını artırıyor mu?
