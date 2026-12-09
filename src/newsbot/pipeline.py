@@ -1,5 +1,5 @@
 """Tek döngü: dinle -> üye linkleri -> topla -> rollup -> triage -> yayınla -> manşet -> günün özeti ->
-haftanın özeti -> gönder -> takip bildirimleri -> bakım.
+haftanın özeti -> gönder -> zamanı gelen mesajları sil -> takip bildirimleri -> bakım.
 
 Her aşama veritabanı durumundan ne yapacağına karar verir ve yeniden girilebilir; süreç
 döngü ortasında yeniden başlarsa en kötü ihtimalle bir LLM isteği tekrarlanır.
@@ -18,8 +18,8 @@ from datetime import datetime, timedelta
 import httpx
 import structlog
 
-from . import follows, members
-from .admin_commands import CallbackResult, Reply, handle_callback, handle_command, is_paused
+from . import assistant, follows, members
+from .admin_commands import CallbackResult, Reply, handle_callback, is_paused
 from .clock import Clock, from_iso, to_iso
 from .collect import FetchError, FetchResult, SourceState, fetch_source
 from .config import AppConfig, ScoringConfig, SectionConfig, Settings, SourceConfig
@@ -31,7 +31,7 @@ from .llm.client import LLMClient, LLMError, LLMUnavailable
 from .llm.longread import LongreadOptions
 from .llm.triage import run_triage
 from .observability import alert_admin, apply_dynamic_log_level, get_logger
-from .publish import LONGREAD_START, bot_start_link, process_headlines, process_posts
+from .publish import BOT_USERNAME_KEY, LONGREAD_START, assistant_link, bot_start_link, process_headlines, process_posts
 from .roles import ADMIN, FOUNDER, NONE, forget_member, remember_member, role_of
 from .rollup import build_rollups, rollup_due
 from .routing import route_story
@@ -126,6 +126,7 @@ async def tick(ctx: Context) -> dict:
         ("digest", lambda: digest_stage(ctx)),
         ("weekly", lambda: weekly_stage(ctx)),
         ("outbox", lambda: outbox_stage(ctx)),
+        ("cleanup", lambda: cleanup_stage(ctx)),
         ("follows", lambda: follows_stage(ctx)),
         ("housekeeping", lambda: housekeeping_stage(ctx)),
     ]
@@ -193,6 +194,7 @@ async def process_incoming(ctx: Context, events: list[Event], next_offset: int |
     names = {
         "command": "commands_handled", "button": "buttons_handled", "share": "shares_received",
         "reaction": "reactions_recorded", "inline": "searches_answered", "membership": "members_changed",
+        "service": "service_messages_deleted", "hint": "group_hints",
     }
     counts = dict.fromkeys(names.values(), 0)
     for event in events:
@@ -218,11 +220,64 @@ async def _handle_event(ctx: Context, event: Event) -> str:
         return await _handle_inline(ctx, event)
     if isinstance(event, IncomingMembership):
         return _handle_membership(ctx, event)
+    if event.service:
+        return await _delete_service(ctx, event) if event.chat_id == ctx.chat_id else "ignored"
     if event.chat_type == "private":
         return await _handle_private(ctx, event)
+    if event.chat_id != ctx.chat_id:
+        return "ignored"
     if is_share(event, ctx.conn, ctx.chat_id):
         return "share" if record_share(ctx.conn, event, ctx.clock.now()) else "ignored"
+    if _is_our_command(ctx, event):
+        return _hint_assistant(ctx, event)
     return "ignored"
+
+
+async def _delete_service(ctx: Context, message: IncomingMessage) -> str:
+    """Katılım, ayrılma, sabitleme, konu düzenleme bildirimleri: grup yalnızca haber ve sohbetten oluşur."""
+    if not ctx.app.scoring.clean_service_messages:
+        return "ignored"
+    try:
+        await ctx.receiver.delete_messages(ctx.chat_id, [message.message_id])
+    except ActionError as exc:
+        # Çoğunlukla botun "mesaj silme" yetkisi yoktur; bildirim grupta kalır, başka bir şey etkilenmez.
+        log.warning("service message not deleted", _event="service.delete_failed", service=message.service, error=str(exc)[:100])
+        return "ignored"
+    log.debug("service message deleted", _event="service.deleted", service=message.service)
+    return "service"
+
+
+def _is_our_command(ctx: Context, message: IncomingMessage) -> bool:
+    """Grupta bu bota yazılmış bir komut mu ("/ara" ya da "/ara@bot"; başka botların komutu değil)."""
+    if message.is_bot or message.user_id is None or not message.text.startswith("/"):
+        return False
+    _, at, target = message.text.split()[0].partition("@")
+    return not at or target.lower() == (kv_get(ctx.conn, BOT_USERNAME_KEY) or "").lower()
+
+
+def _hint_assistant(ctx: Context, message: IncomingMessage) -> str:
+    """Grupta yazılan komuta kısa yönlendirme: bu işler kişisel asistanda yapılır. Yanıt ve komut bir
+    süre sonra silinir; grup kalabalıklaşmaz."""
+    link = assistant_link(ctx.conn)
+    if link is None:
+        return "ignored"
+    now, minutes = ctx.clock.now(), ctx.app.scoring.group_hint_cleanup_minutes
+    with tx(ctx.conn):
+        ctx.conn.execute(
+            "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, reply_to, text_html, buttons_json, "
+            "silent, state, created_at, cleanup_minutes) VALUES (?, 'reply', ?, ?, ?, ?, ?, 1, 'pending', ?, ?)",
+            (
+                f"hint:{message.message_id}", ctx.chat_id, message.thread_id, message.message_id,
+                "🤖 Bunu kişisel asistanda yapalım: arama, takip ve link özeti orada size özel çalışır; "
+                "yazdıklarınızı yalnızca siz görürsünüz.",
+                dump([[url_button("🤖 Asistanı aç", link)]]), to_iso(now), minutes,
+            ),
+        )
+        ctx.conn.execute(
+            "INSERT OR IGNORE INTO cleanup (chat_id, message_id, delete_at) VALUES (?, ?, ?)",
+            (ctx.chat_id, message.message_id, to_iso(now + timedelta(minutes=minutes))),
+        )
+    return "hint"
 
 
 def _enqueue_direct(ctx: Context, chat_id: str, key: str, replies: list[Reply]) -> None:
@@ -238,48 +293,18 @@ def _enqueue_direct(ctx: Context, chat_id: str, key: str, replies: list[Reply]) 
 
 
 async def _handle_private(ctx: Context, message: IncomingMessage) -> str:
-    """Bota özelden yazılan mesaj: role göre yönetim komutu, üye komutu ya da özetlenecek link."""
+    """Bota özelden yazılan mesaj: kişisel asistan yanıtlar (bkz. `assistant`)."""
     role = await role_of(ctx, message.user_id)
-    is_command = message.text.startswith("/")
     if role == NONE:
-        if is_command:  # grubun üyesi olmayan biri: yanıt verilmez, kayda geçer
+        if message.text.startswith("/"):  # grubun üyesi olmayan biri: yanıt verilmez, kayda geçer
             log.info("command denied", _event="admin.command_denied", actor_id=message.user_id)
         return "ignored"
-    key = f"cmd:{message.update_id}"
-    if not is_command:
-        if message.urls and members.record_private_share(ctx, message):
-            return "share"
-        _enqueue_direct(ctx, message.chat_id, key, [Reply("Bir link gönderin, özetleyeyim; ya da /yardim yazın.")])
-        return "command"
-    command = message.text.split()[0].lstrip("/").split("@", 1)[0].lower()
-    argument = message.text.partition(" ")[2].strip()
-    manager = role in (FOUNDER, ADMIN)
-    if command == "ara":
-        replies = [members.search(ctx, argument)]
-    elif command == "bugun":
-        replies = [members.today(ctx)]
-    elif command == "takip":
-        replies = [members.follow_command(ctx, message)]
-    elif command == "takipler":
-        replies = [members.follows_reply(ctx, message.user_id)]
-    elif command == "birak":
-        replies = [members.unfollow_command(ctx, message)]
-    elif command == "start" and argument.startswith(LONGREAD_START):
-        # Gönderideki "Uzun okuma" düğmesi botu bu parametreyle açar.
-        story_id = argument[len(LONGREAD_START):]
-        longread = members.longread_reply(ctx, int(story_id)) if story_id.isdigit() else None
-        replies = [longread or Reply("Bu haberin uzun okuması artık yok. Bugünün haberleri için /bugun yazın.")]
-    elif command == "start" or (command in ("yardim", "help") and not manager):
-        replies = [members.welcome(ctx, message)]
-        if manager:
-            replies.append(Reply("Yönetim için /panel, tüm komutlar için /yardim yazın."))
-    elif manager:
-        replies = await handle_command(ctx, message, role)
-    else:
-        log.info("command denied", _event="admin.command_denied", actor_id=message.user_id)
-        replies = [Reply("Bu komutu tanımıyorum. Neler yapabildiğimi görmek için /yardim yazın.")]
-    _enqueue_direct(ctx, message.chat_id, key, replies)
-    return "command"
+    kind, replies = await assistant.handle(ctx, message, role)
+    if replies:
+        _enqueue_direct(ctx, message.chat_id, f"cmd:{message.update_id}", replies)
+    # Kişi başına bir satır; yazılan metin ve link loglanmaz.
+    log.info("assistant request handled", _event="assistant.handled", kind=kind, role=role, replies=len(replies))
+    return "share" if kind == "link" and not replies else "command"
 
 
 async def _handle_button(ctx: Context, callback: IncomingCallback) -> str:
@@ -293,7 +318,7 @@ async def _handle_button(ctx: Context, callback: IncomingCallback) -> str:
     elif callback.chat_type != "private":
         result = CallbackResult()
     elif kind in members.MEMBER_CALLBACKS:
-        result = members.member_callback(ctx, callback)
+        result = await members.member_callback(ctx, callback)
     elif role in (FOUNDER, ADMIN):
         result = await handle_callback(ctx, callback, role)
     else:
@@ -370,8 +395,8 @@ def _handle_membership(ctx: Context, change: IncomingMembership) -> str:
     ).fetchone()[0]
     if recent >= WELCOMES_PER_HOUR:
         return "membership"
-    link = bot_start_link(ctx.conn, "merhaba")
-    buttons = [[url_button("🤖 Bota yaz: link özetle, haber ara, konu takip et", link)]] if link else None
+    link = assistant_link(ctx.conn)
+    buttons = [[url_button("🤖 Asistanı aç", link)]] if link else None
     ctx.conn.execute(
         "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, text_html, buttons_json, silent, state, "
         "created_at) VALUES (?, 'reply', ?, ?, ?, ?, 1, 'pending', ?)",
@@ -395,7 +420,7 @@ async def inbox_stage(ctx: Context) -> dict:
 
 
 async def shares_stage(ctx: Context) -> dict:
-    return await process_shares(ctx.conn, ctx.llm, ctx.http, ctx.app, ctx.clock)
+    return await process_shares(ctx.conn, ctx.llm, ctx.http, ctx.app, ctx.clock, group_chat_id=ctx.chat_id)
 
 
 async def respond(ctx: Context, messages: list[IncomingMessage], next_offset: int | None) -> dict:
@@ -406,7 +431,9 @@ async def respond(ctx: Context, messages: list[IncomingMessage], next_offset: in
     failed = False
     try:
         summary.update(await process_incoming(ctx, messages, next_offset))
-        if any(summary.get(key) for key in ("commands_handled", "buttons_handled", "shares_received", "members_changed")):
+        if any(summary.get(key) for key in (
+            "commands_handled", "buttons_handled", "shares_received", "members_changed", "group_hints",
+        )):
             summary.update(await shares_stage(ctx))
             summary.update(await outbox_stage(ctx))
     except Exception:
@@ -674,6 +701,37 @@ async def outbox_stage(ctx: Context) -> dict:
         "messages_failed": stats.failed,
         "messages_unknown": stats.unknown,
     }
+
+
+CLEANUP_BATCH = 100  # Telegram tek istekte en fazla 100 mesaj siler
+
+
+async def cleanup_stage(ctx: Context) -> dict:
+    """Zamanı gelen kısa ömürlü grup mesajlarını (grupta yazılan komut ve ona verilen yönlendirme) siler."""
+    if ctx.receiver is None or ctx.dry_run:
+        return {}
+    due = ctx.conn.execute(
+        "SELECT chat_id, message_id FROM cleanup WHERE delete_at <= ? ORDER BY delete_at LIMIT ?",
+        (to_iso(ctx.clock.now()), CLEANUP_BATCH),
+    ).fetchall()
+    if not due:
+        return {}
+    by_chat: dict[str, list[int]] = {}
+    for row in due:
+        by_chat.setdefault(row["chat_id"], []).append(row["message_id"])
+    failed = 0
+    for chat_id, message_ids in by_chat.items():
+        try:
+            await ctx.receiver.delete_messages(chat_id, message_ids)
+        except ActionError as exc:
+            # Silinemeyen mesaj (yetki yok ya da 48 saatten eski) yeniden denenmez; grupta kalır.
+            failed += len(message_ids)
+            log.warning("scheduled deletion failed", _event="cleanup.failed", messages=len(message_ids), error=str(exc)[:100])
+    with tx(ctx.conn):
+        ctx.conn.executemany(
+            "DELETE FROM cleanup WHERE chat_id = ? AND message_id = ?", [(row["chat_id"], row["message_id"]) for row in due]
+        )
+    return {"messages_cleaned": len(due) - failed, "cleanup_failed": failed}
 
 
 async def housekeeping_stage(ctx: Context) -> dict:

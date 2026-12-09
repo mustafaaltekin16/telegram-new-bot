@@ -1,5 +1,8 @@
 """Mesaj altı düğmeler. Düğmeler veritabanında ve kod içinde sade sözlükler olarak taşınır:
-satırlar listesi, her düğme {"text", "url" | "data" | "copy" | "inline", isteğe bağlı "style"}."""
+satırlar listesi, her düğme {"text", "url" | "data" | "copy" | "inline", isteğe bağlı "style"}.
+
+Özel sohbetteki kalıcı alt klavye de aynı biçimdedir: düğmeleri {"text", "reply": true}. Dokununca
+düğmenin metni mesaj olarak gönderilir. Bir mesaj ya mesaj altı düğme ya alt klavye taşıyabilir."""
 
 from __future__ import annotations
 
@@ -25,6 +28,15 @@ def inline_button(text: str, query: str = "") -> dict:
     return {"text": text, "inline": query}
 
 
+def reply_button(text: str) -> dict:
+    """Özel sohbetin altındaki kalıcı klavyenin düğmesi; dokununca metni mesaj olarak gönderilir."""
+    return {"text": text, "reply": True}
+
+
+def is_reply_keyboard(buttons: Buttons | None) -> bool:
+    return bool(buttons) and all(button.get("reply") for row in buttons for button in row)
+
+
 def dump(buttons: Buttons | None) -> str | None:
     return json.dumps(buttons, ensure_ascii=False) if buttons else None
 
@@ -37,6 +49,13 @@ def to_markup(buttons: Buttons | None):
     """aiogram klavyesine çevirir; düğme yoksa None."""
     if not buttons:
         return None
+    if is_reply_keyboard(buttons):
+        from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+
+        return ReplyKeyboardMarkup(
+            keyboard=[[KeyboardButton(text=button["text"]) for button in row] for row in buttons],
+            is_persistent=True, resize_keyboard=True, input_field_placeholder="Link, kelime ya da bir düğme…",
+        )
     from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
     rows = []

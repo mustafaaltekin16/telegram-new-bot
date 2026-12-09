@@ -353,6 +353,11 @@ async def _send_one(
             "UPDATE outbox SET state = ?, tg_message_id = ?, sent_at = ?, error = NULL WHERE id = ?",
             ("dry" if dry_run else "sent", message_id, to_iso(clock.now()), row["id"]),
         )
+        if row["cleanup_minutes"] and not dry_run:  # kısa ömürlü mesaj: zamanı gelince silinir
+            conn.execute(
+                "INSERT OR IGNORE INTO cleanup (chat_id, message_id, delete_at) VALUES (?, ?, ?)",
+                (row["chat_id"], message_id, to_iso(clock.now() + timedelta(minutes=row["cleanup_minutes"]))),
+            )
         outcome = "sent"
     except SendRetryAfter as exc:
         # Hız sınırı sohbetin tamamı için geçerlidir: süre dolana kadar başka mesaj da denenmez.

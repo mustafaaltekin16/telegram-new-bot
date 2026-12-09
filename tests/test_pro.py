@@ -190,29 +190,11 @@ async def test_branding_sets_photos_and_topic_icons_once(bot, receiver, conn):
     assert edits == {10: ("Manşet", "icon-news"), 11: ("Modeller", "icon-brain"), 12: ("AI ile Geliştirme", "icon-bot"), 16: ("Sohbet", "icon-chat")}
     assert topics_for(conn, CHAT)["front"]["icon_emoji_id"] == "icon-news"
     assert "4 konunun simgesi" in report and receiver.inline_enabled == "Haber ara…"
-    # Düzenlemelerin gruba bıraktığı dört "konu düzenlendi" bildirimi, iki işaret mesajının arasından silinir.
-    assert receiver.deleted == [(CHAT, [901]), (CHAT, [906]), (CHAT, [902, 903, 904, 905])]
+    # "Konu düzenlendi" bildirimlerini çalışan bot servis mesajı olarak siler; burada işaret mesajı atılmaz.
+    assert receiver.deleted == [] and receiver.sent_now == []
 
     receiver.topic_edits.clear()
-    receiver.deleted.clear()
     assert "zaten güncel" in await apply_branding(bot, receiver) and receiver.topic_edits == []
-    assert receiver.deleted == []  # düzenleme yoksa işaret mesajı da atılmaz
-
-
-async def test_branding_leaves_edit_notices_when_another_message_arrived_in_between(bot, receiver):
-    receiver.icons = {"📰": "icon-news", "💬": "icon-chat"}
-    edit_topic = receiver.edit_topic
-
-    async def edit_while_a_member_writes(*args, **kwargs):
-        receiver.foreign_messages = 1
-        await edit_topic(*args, **kwargs)
-
-    receiver.edit_topic = edit_while_a_member_writes
-
-    assert "2 konunun simgesi" in await apply_branding(bot, receiver)
-
-    # Arada üç mesaj var ama iki düzenleme yapıldı: hangisinin bildirim olduğu bilinemez, yalnızca işaretler silinir.
-    assert receiver.deleted == [(CHAT, [901]), (CHAT, [905])]
 
 
 async def test_group_logo_is_sent_to_the_founder_when_the_bot_may_not_change_the_photo(bot, receiver):
@@ -271,8 +253,9 @@ async def test_longread_stays_inside_telegram_and_opens_in_the_bot_chat(bot, rec
     (post,) = in_topic(sender, "ai_models")
     assert {"text": "⚡ Uzun okuma", "url": "https://t.me/gazete_bot?start=lr_1"} in post["buttons"][0]
 
-    # Düğme botu "/start lr_1" ile açar: yazı zengin mesaj olarak gelir.
-    (longread,) = await say(bot, receiver, sender, private(1, "/start lr_1"))
+    # Düğme botu "/start lr_1" ile açar: yazı zengin mesaj olarak gelir; bota ilk gelişse ardından karşılama.
+    longread, welcome = await say(bot, receiver, sender, private(1, "/start lr_1"))
+    assert welcome["text"].startswith("Merhaba") and welcome["buttons"][0][0] == {"text": "📅 Bugün", "reply": True}
     assert longread["rich_html"].startswith(f"<h2>TR {ORION}</h2>") and "<h3>Ne yapmalı</h3>" in longread["rich_html"]
     assert longread["buttons"][0][0] == {"text": "📖 Kaynağı aç", "url": "https://official.example/introducing-orion-5-flagship-model"}
     assert longread["buttons"][0][1]["url"] == post_url(conn, ORION, "ai_models")
@@ -288,7 +271,7 @@ async def test_longread_falls_back_to_a_classic_message_when_rich_messages_are_r
     await publish(bot, clock, backend, ORION, MAJOR, source="official", body=LONG_BODY)
     sender.errors = [SendBadRequest("rich messages are not supported")]
 
-    (longread,) = await say(bot, receiver, sender, private(1, "/start lr_1"))
+    longread, _welcome = await say(bot, receiver, sender, private(1, "/start lr_1"))
 
     assert longread["rich_html"] is None and longread["html"] is True
     assert longread["text"].startswith(f"⚡ <b>TR {ORION}</b>") and "<b>Ne oldu</b>" in longread["text"]
@@ -330,7 +313,10 @@ async def test_member_follows_a_topic_and_is_told_privately_when_it_is_in_the_ne
 
     (notice,) = [message for message in dms(sender, MEMBER_ID) if "Takip ettiğiniz konu" in message["text"]]
     assert "<b>Kubernetes</b>" in notice["text"] and f"<b>TR {K8S}</b>" in notice["text"]
-    assert notice["buttons"] == [[{"text": "📰 Habere git", "url": post_url(conn, K8S, "software")}]]
+    assert notice["buttons"] == [
+        [{"text": "📰 Habere git", "url": post_url(conn, K8S, "software")}],
+        [{"text": "🔕 Takibi bırak: Kubernetes", "data": "fn:1"}],
+    ]
 
     await pipeline.tick(bot)
     assert len([message for message in dms(sender, MEMBER_ID) if "Takip ettiğiniz konu" in message["text"]]) == 1

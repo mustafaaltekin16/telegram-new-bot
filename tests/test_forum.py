@@ -76,10 +76,9 @@ async def test_setup_creates_topics_closes_news_and_probes(conn, app, clock):
     assert report.ok and report.can_post_when_closed is True
     assert set(topics) == {FRONT, *app.section_ids, SHARED, CHAT}
     assert bot.calls[0] == ("create", "📰 Manşet", 16766590)
-    # Haber konuları kapalı; üyelerin yazdığı iki konu (Üyelerden, Sohbet) açık.
-    assert all(topics[key]["closed"] for key in [FRONT, *app.section_ids])
-    assert not topics[CHAT]["closed"] and not topics[SHARED]["closed"]
-    assert topics[CHAT]["thread_id"] not in bot.closed and topics[SHARED]["thread_id"] not in bot.closed
+    # Haber konuları ve Linkler (kartları bot koyar) kapalı; üyelerin yazdığı tek konu Sohbet açık.
+    assert all(topics[key]["closed"] for key in [FRONT, *app.section_ids, SHARED])
+    assert not topics[CHAT]["closed"] and topics[CHAT]["thread_id"] not in bot.closed
     # Deneme mesajı Manşet dışındaki kapalı bir konuya sessizce atılıp silindi.
     probe = next(call for call in bot.calls if call[0] == "send")
     assert probe == ("send", topics[app.section_ids[0]]["thread_id"], PROBE_TEXT, True)
@@ -118,7 +117,7 @@ async def test_when_bot_cannot_post_into_closed_topics_they_are_reopened(conn, a
     assert report.ok and report.can_post_when_closed is False
     assert bot.closed == set()  # gazete çalışmaya devam eder, yalnızca salt okunur değildir
     assert not any(row["closed"] for row in topics_for(conn, CHAT_ID).values())
-    assert sorted(report.reopened) == sorted([FRONT, *app.section_ids])
+    assert sorted(report.reopened) == sorted([FRONT, *app.section_ids, SHARED])
 
 
 async def test_no_close_leaves_topics_open_and_skips_probe(conn, app, clock):
@@ -140,4 +139,4 @@ async def test_plain_group_or_missing_right_is_explained_and_nothing_is_created(
 def test_wanted_topics_order(app):
     keys = [topic.key for topic in wanted_topics(app)]
     assert keys[0] == FRONT and keys[-2:] == [SHARED, CHAT] and keys[1:-2] == list(app.section_ids)
-    assert [topic.key for topic in wanted_topics(app) if not topic.read_only] == [SHARED, CHAT]
+    assert [topic.key for topic in wanted_topics(app) if not topic.read_only] == [CHAT]

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from .db import kv_get, kv_set
 from .observability import get_logger
 from .telegram.inbox import ActionError, Receiver
-from .telegram.keyboard import Buttons, url_button
+from .telegram.keyboard import Buttons, inline_button, url_button
 from .telegram.forum import plain_name
 from .telegram.topics import CHAT, FRONT, SHARED, topics_for
 
@@ -20,17 +20,15 @@ log = get_logger(__name__)
 INTRO_KEY = "intro_message"  # "<sohbet>:<mesaj kimliği>"
 BOT_NAME = "Teknoloji Gazetesi"
 BOT_DESCRIPTION = (
-    "Teknoloji Gazetesi'nin botuyum. Kaynakları gün boyu izler, önemli haberleri Türkçe özetleyip grubun "
-    "ilgili bölümüne düşürürüm.\n\nGrubun üyesiyseniz:\n🔗 Link gönderin, özetini ve yorumumu yazayım\n"
-    "🔎 /ara ile arşivde arayın\n🔔 /takip ile bir konuyu takip edin\n📅 /bugun ile günün haberlerini görün"
+    "Teknoloji Gazetesi'nin kişisel asistanı. Grubun üyeleri için:\n\n"
+    "🔗 Link gönderin: okur, özetler, yorumlar ve Linkler konusuna koyarım\n"
+    "🔎 Bir kelime yazın: haber arşivinde ararım\n"
+    "🔔 Bir konuyu takip edin: o konuda haber çıkınca size yazarım\n"
+    "📅 Bugün: günün haberleri tek listede\n\n"
+    "Burada yazdıklarınızı yalnızca siz görürsünüz. Başlamak için aşağıdaki düğmeye dokunun."
 )
-BOT_SHORT_DESCRIPTION = "Teknoloji Gazetesi: haberleri izler, Türkçe özetler. Link özeti, arşiv araması, konu takibi."
+BOT_SHORT_DESCRIPTION = "Teknoloji Gazetesi'nin kişisel asistanı: link özeti, haber arama, konu takibi."
 WEEKDAY_NAMES = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
-
-
-def _mention(ctx: Context) -> str:
-    username = kv_get(ctx.conn, "bot_username")
-    return f"@{username}" if username else "@bot"
 
 
 def group_intro(ctx: Context) -> str:
@@ -46,16 +44,13 @@ def group_intro(ctx: Context) -> str:
     if app.front_topic_name:
         front = daily + (f", {weekly}" if weekly else "")
         topic_lines = [f"• {html.escape(app.front_topic_name)} — {front} ve çok önemli haber duyuruları", *news]
-        chat_line = f"• {html.escape(app.chat_topic_name)} — serbest tartışma"
+        chat_extra = ""
         schedule = []
-        mute = "• İlgilenmediğiniz konuyu sessize alın: konuya girin, üstteki ada dokunun, <b>Sessize al</b>. " \
-            "Manşet'i açık tutmanız yeterli."
     else:
         topic_lines = news
-        chat_extra = f", {weekly} ve haftanın haberi anketi" if weekly else ""
-        chat_line = f"• {html.escape(app.chat_topic_name)} — serbest tartışma{chat_extra}"
-        schedule = ["", f"<i>Her haber konusuna {daily} gelir; çok önemli haberler bildirimle duyurulur.</i>"]
-        mute = "• İlgilenmediğiniz konuyu sessize alın: konuya girin, üstteki ada dokunun, <b>Sessize al</b>."
+        chat_extra = f"; {weekly} ve haftanın haberi anketi de burada" if weekly else ""
+        schedule = [f"<i>Her haber konusuna {daily} gelir; çok önemli haberler bildirimle duyurulur.</i>"]
+    longread = "⚡ <b>Uzun okuma</b>" if cfg.longread_in_post else "⚡ uzun okuma düğmesine"
     return "\n".join([
         "<b>📰 Teknoloji Gazetesi</b>",
         "<i>Yazılım ekipleri için otomatik teknoloji gazetesi</i>",
@@ -65,24 +60,26 @@ def group_intro(ctx: Context) -> str:
         "",
         "<b>Konular</b>",
         *topic_lines,
-        f"• {html.escape(app.shared_topic_name)} — sizin paylaştığınız linkler ve botun yorumu",
-        chat_line,
+        f"• {html.escape(app.shared_topic_name)} — üyelerin asistana gönderdiği linkler, özet ve yorumuyla",
+        f"• {html.escape(app.chat_topic_name)} — konuşma yeri{chat_extra}",
+        "",
+        f"Haber konuları ve {html.escape(plain_name(app.shared_topic_name))} yalnızca okunur; yazışmak için "
+        f"{html.escape(plain_name(app.chat_topic_name))}.",
         *schedule,
         "",
         "<b>Nasıl okunur</b>",
-        "• Her haber kısa bir özetle gelir. <b>Detay</b> kutusuna dokununca ayrıntılar açılır; alttaki düğmeler "
-        "kaynağı ve (önemli haberlerde) ⚡ uzun okumayı açar.",
-        mute,
+        f"• Her haber kısa bir özetle gelir. <b>Detay</b> ve (önemli haberlerde) {longread} kutularına dokununca "
+        "ayrıntılar açılır.",
+        "• İlgilenmediğiniz konuyu sessize alın: konuya girin, üstteki ada dokunun, <b>Sessize al</b>.",
         "• Habere 👍 ya da 👎 bırakın: hangi haberlerin işe yaradığını buradan öğreniyoruz.",
-        "• #etiketlere dokunarak o teknolojinin tüm haberlerini görürsünüz.",
         "",
-        "<b>Bot ile yapabilecekleriniz</b>",
-        f"🔗 <b>Link özeti</b> — {html.escape(app.shared_topic_name)} konusuna bir link atın, bot altına özetini ve "
-        "yorumunu yazar. Bota özelden gönderirseniz özeti yalnızca siz görürsünüz.",
-        f"🔎 <b>Arama</b> — herhangi bir sohbette <code>{_mention(ctx)} kelime</code> yazın ya da bota "
-        "<code>/ara kelime</code> gönderin.",
-        "🔔 <b>Konu takibi</b> — bota <code>/takip kubernetes</code> yazın; o konuda haber çıkınca özelden haber verir.",
-        "📅 <b>Bugün</b> — bota <code>/bugun</code> yazın, günün haberlerini tek listede görün.",
+        "<b>🤖 Kişisel asistanınız</b>",
+        "Bot, özel sohbette herkesin kendi asistanıdır; orada yazdıklarınızı yalnızca siz görürsünüz. "
+        "<b>Asistanı aç</b> düğmesine dokunup <b>Başlat</b>'a basın:",
+        f"🔗 Link gönderin → okur, özetler, {html.escape(plain_name(app.shared_topic_name))}'e koyar",
+        "🔎 Bir kelime yazın → arşivde arar",
+        "🔔 Haberin altındaki <b>takip et</b> düğmesi → o konuda haber çıkınca size yazar",
+        "📅 Bugün → günün haberleri tek listede",
         "",
         "<i>Özetler yapay zeka ile kaynak metinden üretilir; önemli kararlar için kaynağı açın.</i>",
     ])
@@ -90,20 +87,28 @@ def group_intro(ctx: Context) -> str:
 
 def private_welcome(ctx: Context, name: str) -> str:
     app = ctx.app
+    shared = html.escape(plain_name(app.shared_topic_name))
+    if app.scoring.share_autopublish:
+        link_line = (
+            f"🔗 <b>Link gönderin</b> — haber, blog yazısı ya da X gönderisi. Okuyup özetlerim, yorumumla birlikte "
+            f"grubun {shared} konusuna koyarım. {app.scoring.share_undo_hours} saat içinde geri alabilirsiniz."
+        )
+    else:
+        link_line = (
+            "🔗 <b>Link gönderin</b> — okuyup özetini ve yorumumu yalnızca size yazarım; beğenirseniz tek dokunuşla "
+            "grupta paylaşırsınız."
+        )
     return "\n".join([
         f"Merhaba {html.escape(name)} 👋" if name else "Merhaba 👋",
-        "Ben <b>Teknoloji Gazetesi</b>'nin botuyum. Haberler grupta, konularına ayrılmış olarak yayınlanır; "
-        "buradan da şunları yapabilirsiniz:",
+        "Ben <b>Teknoloji Gazetesi</b>'nin kişisel asistanıyım. Burada yazdıklarınızı yalnızca siz görürsünüz.",
         "",
-        "🔗 <b>Link özeti</b> — bir link gönderin (haber, X gönderisi, blog yazısı); okuyup özetini ve yorumumu "
-        "yalnızca size yazarım. Beğenirseniz tek dokunuşla grupta paylaşırsınız.",
-        f"🔎 <b>Arama</b> — <code>/ara kubernetes</code> ya da herhangi bir sohbette <code>{_mention(ctx)} kubernetes</code>",
-        "🔔 <b>Konu takibi</b> — <code>/takip claude</code> yazın; o konuda haber çıkınca buradan haber veririm.",
-        "📅 <b>Bugün</b> — /bugun ile günün haberleri tek listede.",
-        "⚡ <b>Uzun okuma</b> — önemli haberlerin altındaki düğme, ayrıntılı açıklamayı burada açar.",
+        link_line,
+        "🔎 <b>Bir kelime yazın</b> — haber arşivinde ararım (ör. <i>kubernetes</i>).",
+        "🔔 <b>Takip</b> — haberlerin altındaki <b>takip et</b> düğmesine ya da arama sonucundaki düğmeye dokunun; "
+        "o konuda haber çıkınca size yazarım.",
+        "📅 <b>Bugün</b> — günün haberleri tek listede.",
         "",
-        f"<i>Grupta {html.escape(app.shared_topic_name)} konusuna attığınız linkleri herkes için orada yorumlarım; "
-        "haberlere bıraktığınız 👍 / 👎 seçimi iyileştirir.</i>",
+        "<i>Alttaki düğmeler hep burada; komut ezberlemenize gerek yok.</i>",
     ])
 
 
@@ -123,7 +128,8 @@ async def publish_intro(ctx: Context, receiver: Receiver) -> str:
     home = topics.get(FRONT) or topics.get(CHAT)
     thread_id = home["thread_id"] if home else None
     link = await bot_link(receiver)
-    buttons: Buttons | None = [[url_button("🤖 Bota yaz: link özetle, haber ara, konu takip et", link)]] if link else None
+    buttons: Buttons = [[url_button("🤖 Asistanı aç", link)]] if link else []
+    buttons.append([inline_button("🔎 Haber ara")])  # mesaj kutusuna "@bot " yazar; sonuçları yalnızca arayan görür
     text = group_intro(ctx)
     notes: list[str] = []
 

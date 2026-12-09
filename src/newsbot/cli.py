@@ -12,10 +12,11 @@ from pathlib import Path
 
 from . import overrides
 from .admin_commands import refresh_sources
-from .clock import Clock, from_iso, pacific_date, to_iso
+from .clock import Clock, pacific_date, to_iso
 from .collect import make_http_client
 from .config import Settings, load_config
 from .db import connect, kv_get, kv_set, migrate
+from .health import is_healthy
 from .digest import commit_digest, prepare_digest
 from .branding import apply_branding
 from .intro import publish_intro
@@ -43,7 +44,6 @@ from .telegram.topics import save_topic, thread_for, topics_for
 
 log = get_logger(__name__)
 
-HEALTHY_TICK_AGE = timedelta(minutes=5)
 ENV_FILE = Path(".env")
 TELEGRAPH_SHORT_NAME = "gazete"
 
@@ -383,9 +383,7 @@ async def cmd_status(ctx: Context, _args: argparse.Namespace) -> int:
 
 
 async def cmd_healthcheck(ctx: Context, _args: argparse.Namespace) -> int:
-    last_tick = kv_get(ctx.conn, LAST_TICK_KEY)
-    healthy = bool(last_tick) and ctx.clock.now() - from_iso(last_tick) <= HEALTHY_TICK_AGE
-    return 0 if healthy else 1
+    return 0 if is_healthy(ctx.settings.db_path, ctx.clock.now()) else 1
 
 
 async def cmd_loglevel(ctx: Context, args: argparse.Namespace) -> int:

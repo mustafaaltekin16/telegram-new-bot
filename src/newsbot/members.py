@@ -1,19 +1,21 @@
-"""Üyelerin botla yapabildikleri: karşılama, link özeti, özeti grupta paylaşma, arşivde arama
-(özelden ve sohbet içinde), bugünün haberleri, konu takibi ve uzun okuma."""
+"""Üyelerin kişisel asistanla yapabildikleri: arşivde arama (özelden ve sohbet içinde), bugünün
+haberleri, konu takibi, uzun okuma ve Linkler'e konan kartı geri alma. Özel sohbet akışı
+`assistant` modülündedir; buradakiler yanıt üreticileridir."""
 
 from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from . import follows
 from .admin_commands import CallbackResult, Reply
-from .clock import local_day_start, to_iso
-from .intro import private_welcome
+from .clock import from_iso, local_day_start, to_iso
 from .normalize import fold_tr, url_host
-from .shares import record_share
+from .observability import get_logger
+from .shares import queue_card, record_share
 from .stories import primary_item, story_url
 from .telegram.format import (
     SAFE_LIMIT,
@@ -23,20 +25,20 @@ from .telegram.format import (
     render_share_reply,
     utf16_len,
 )
-from .telegram.inbox import IncomingCallback, IncomingMessage
-from .telegram.keyboard import Buttons, action_button, dump, inline_button, url_button
-from .telegram.topics import SHARED, topics_for
+from .telegram.inbox import ActionError, IncomingCallback, IncomingMessage
+from .telegram.keyboard import MAX_DATA_BYTES, action_button, inline_button, url_button
 
 if TYPE_CHECKING:
     from .pipeline import Context
 
+log = get_logger(__name__)
+
+# Özel sohbetteki komut menüsü. /birak menüde yoktur (takipler listesinden dokunarak bırakılır) ama çalışır.
 MEMBER_COMMANDS: list[tuple[str, str]] = [
-    ("start", "Gazete ve bot hakkında"),
-    ("bugun", "Bugün paylaşılan haberler"),
-    ("ara", "Arşivde ara: /ara <kelime>"),
-    ("takip", "Konu takip et: /takip <kelime>"),
+    ("bugun", "Bugünün haberleri"),
+    ("ara", "Arşivde ara: /ara kelime"),
+    ("takip", "Konu takip et: /takip kelime"),
     ("takipler", "Takip ettiklerim"),
-    ("birak", "Takibi bırak: /birak <kelime>"),
     ("yardim", "Neler yapabilirim"),
 ]
 SEARCH_DAYS = 180
@@ -47,15 +49,13 @@ TODAY_LINES = 40
 fold = fold_tr  # geriye dönük ad
 
 
-def home_buttons() -> Buttons:
-    return [
-        [inline_button("🔎 Haber ara")],
-        [action_button("📅 Bugün", "mb:today"), action_button("🔔 Takiplerim", "mb:follows")],
-    ]
-
-
-def welcome(ctx: Context, message: IncomingMessage) -> Reply:
-    return Reply(private_welcome(ctx, message.user_name), home_buttons())
+def follow_button(term: str) -> dict | None:
+    """Arama sonucunun altındaki "takip et" düğmesi; kelime düğme verisine sığmazsa None."""
+    term = " ".join(term.split())[:follows.MAX_CHARS]
+    data = f"fa:{term}"
+    if len(fold_tr(term)) < 2 or len(data.encode("utf-8")) > MAX_DATA_BYTES:
+        return None
+    return action_button(f"🔔 Takip et: {term}", data)
 
 
 # --- arama ---------------------------------------------------------------------
@@ -86,9 +86,9 @@ def find_stories(ctx: Context, query: str, limit: int) -> list[tuple]:
 def search(ctx: Context, query: str) -> Reply:
     if not [word for word in query.split() if len(word) >= 2]:
         return Reply(
-            "Kullanım: <code>/ara kelime</code> (ör. <code>/ara kubernetes</code>). En az iki harf yazın.\n"
-            "Aşağıdaki düğme, yazdıkça sonuç gösteren aramayı açar.",
-            [[inline_button("🔎 Haber ara")]],
+            "🔎 <b>Ne arayalım?</b> Bir kelime yazıp gönderin, ör. <i>kubernetes</i> ya da <i>claude</i>.\n"
+            "Yazdıkça sonuç görmek isterseniz aşağıdaki düğmeye dokunun.",
+            [[inline_button("🔎 Yazdıkça ara")]],
         )
     lines = [
         f'• <a href="{html.escape(url, quote=True)}">{html.escape((story["tr_title"] or story["title_en"])[:110])}</a> '
@@ -96,12 +96,13 @@ def search(ctx: Context, query: str) -> Reply:
         for story, url in find_stories(ctx, query, SEARCH_RESULTS)
     ]
     shown = html.escape(query[:60])
+    button = follow_button(query)
+    buttons = [[button]] if button else None
     if not lines:
-        return Reply(
-            f"<b>{shown}</b> için son {SEARCH_DAYS} günde paylaşılmış haber bulamadım.\n"
-            f"Bu konuda haber çıkınca haber vermemi isterseniz: <code>/takip {shown}</code>"
-        )
-    return Reply("\n".join([f"<b>{shown}</b> için bulunanlar:", *lines]))
+        offer = "Bu konuda haber çıkınca size yazmamı ister misiniz?" if button else ""
+        return Reply(f"<b>{shown}</b> için son {SEARCH_DAYS} günde paylaşılmış haber bulamadım. {offer}".strip(), buttons)
+    footer = ["", "<i>Yeni haber çıkınca haber almak için takip edin.</i>"] if button else []
+    return Reply("\n".join([f"<b>{shown}</b> için bulunanlar:", *lines, *footer]), buttons)
 
 
 def inline_results(ctx: Context, query: str) -> list[dict]:
@@ -158,19 +159,24 @@ def follow_command(ctx: Context, message: IncomingMessage) -> Reply:
     text = message.text.partition(" ")[2].strip()
     if not text:
         return follows_reply(ctx, message.user_id)
-    outcome, term = follows.add(ctx.conn, message.user_id, text, ctx.clock.now(), ctx.app.scoring.follow_max_terms)
+    return follow_term(ctx, message.user_id, text)
+
+
+def follow_term(ctx: Context, user_id: int, text: str) -> Reply:
+    outcome, term = follows.add(ctx.conn, user_id, text, ctx.clock.now(), ctx.app.scoring.follow_max_terms)
     shown = html.escape(term)
     if outcome == "invalid":
         return Reply("Takip için en az iki harfli bir kelime yazın: <code>/takip kubernetes</code>")
     if outcome == "limit":
         return Reply(
-            f"En fazla {ctx.app.scoring.follow_max_terms} konu takip edebilirsiniz. Birini bırakmak için /takipler yazın."
+            f"En fazla {ctx.app.scoring.follow_max_terms} konu takip edebilirsiniz. Birini bırakmak için "
+            "🔔 Takiplerim'e dokunun."
         )
     if outcome == "exists":
-        return Reply(f"<b>{shown}</b> zaten takip ettikleriniz arasında. Liste için /takipler.")
+        return Reply(f"🔔 <b>{shown}</b> zaten takip ettikleriniz arasında. Liste: 🔔 Takiplerim.")
     return Reply(
-        f"🔔 <b>{shown}</b> takibe alındı. Bu kelimenin geçtiği bir haber paylaşılınca buradan haber veririm.\n"
-        "Takip ettikleriniz yalnızca size görünür. Liste: /takipler"
+        f"🔔 <b>{shown}</b> takibe alındı. Bu konuda bir haber paylaşılınca size buradan yazarım.\n"
+        "Takip ettikleriniz yalnızca size görünür; bırakmak için 🔔 Takiplerim'e dokunun."
     )
 
 
@@ -187,11 +193,13 @@ def follows_reply(ctx: Context, user_id: int | None) -> Reply:
     rows = follows.list_for(ctx.conn, user_id) if user_id is not None else []
     if not rows:
         return Reply(
-            "<b>Konu takibi</b>\nBir kelimeyi takip edin; o kelimenin geçtiği haber paylaşılınca size özelden haber "
-            "vereyim.\n\nÖrnek: <code>/takip kubernetes</code> · <code>/takip claude</code> · <code>/takip postgres</code>"
+            "<b>🔔 Konu takibi</b>\nHenüz bir konu takip etmiyorsunuz. Takip ettiğiniz konuda haber paylaşılınca size "
+            "buradan yazarım.\n\nNasıl eklenir:\n• Gruptaki haberlerin altındaki <b>🔔 #etiket takip et</b> düğmesi\n"
+            "• Bir kelime arayıp sonuçtaki <b>Takip et</b> düğmesi\n"
+            "• <code>/takip kubernetes</code> gibi bir komut"
         )
     lines = ["<b>Takip ettikleriniz</b>", *(f"• {html.escape(row['term'])}" for row in rows)]
-    lines += ["", "Bırakmak için kelimeye dokunun. Yeni konu: <code>/takip kelime</code>"]
+    lines += ["", "Bırakmak için kelimeye dokunun. Yeni konu: <code>/takip kelime</code> ya da haberin altındaki takip düğmesi."]
     buttons = [[action_button(f"✕ {row['term']}", f"fu:{row['id']}")] for row in rows]
     return Reply("\n".join(lines), buttons)
 
@@ -221,7 +229,7 @@ def record_private_share(ctx: Context, message: IncomingMessage) -> bool:
 
 
 def publish_share(ctx: Context, callback: IncomingCallback) -> CallbackResult:
-    """Üyenin özelden aldığı özeti, kendi isteğiyle grubun "Üyelerden" konusunda paylaşır."""
+    """Üyenin özelden aldığı özeti, kendi isteğiyle Linkler konusunda paylaşır (otomatik paylaşım kapalıyken)."""
     share_id = callback.data.partition(":")[2]
     share = ctx.conn.execute(
         "SELECT * FROM shared_links WHERE id = ? AND user_id = ?", (share_id if share_id.isdigit() else -1, callback.user_id)
@@ -230,35 +238,61 @@ def publish_share(ctx: Context, callback: IncomingCallback) -> CallbackResult:
         return CallbackResult(notice="Bu özet artık paylaşılamıyor.")
     if share["origin"] == "published":
         return CallbackResult(notice="Bu özet zaten grupta paylaşıldı.")
-    topic = topics_for(ctx.conn, ctx.chat_id).get(SHARED)
-    if topic is None:
-        return CallbackResult(notice="Grupta 'Üyelerden' konusu bulunamadı.")
+    if not queue_card(ctx.conn, share, ctx.chat_id, ctx.clock.now()):
+        return CallbackResult(notice="Grupta Linkler konusu bulunamadı.")
+    log.info("shared link published", _event="share.published", share_id=share["id"], mode="manual")
+    return CallbackResult(notice="Grupta paylaşıldı.")
+
+
+async def undo_share(ctx: Context, callback: IncomingCallback) -> CallbackResult:
+    """Linkler'e konan kartı geri alır: gönderildiyse siler, henüz kuyruktaysa iptal eder."""
+    share_id = callback.data.partition(":")[2]
+    share = ctx.conn.execute(
+        "SELECT * FROM shared_links WHERE id = ? AND user_id = ?", (share_id if share_id.isdigit() else -1, callback.user_id)
+    ).fetchone()
+    if share is None or share["origin"] != "published":
+        return CallbackResult(notice="Bu kart zaten kaldırılmış.")
+    hours = ctx.app.scoring.share_undo_hours
+    if ctx.clock.now() - from_iso(share["processed_at"] or share["created_at"]) > timedelta(hours=hours):
+        return CallbackResult(notice=f"Geri alma süresi ({hours} saat) doldu.")
+    card = ctx.conn.execute("SELECT * FROM outbox WHERE dedup_key = ?", (f"pub:{share['id']}",)).fetchone()
+    if card is not None and card["state"] == "pending":
+        ctx.conn.execute("UPDATE outbox SET state = 'cancelled', error = 'undone' WHERE id = ?", (card["id"],))
+    elif card is not None and card["state"] == "sent" and card["tg_message_id"]:
+        try:
+            await ctx.receiver.delete_messages(card["chat_id"], [card["tg_message_id"]])
+        except ActionError as exc:
+            log.warning("shared card not deleted", _event="share.undo_failed", share_id=share["id"], error=str(exc)[:100])
+            return CallbackResult(notice="Kart şu an kaldırılamadı; biraz sonra yeniden deneyin.")
+    elif card is not None and card["state"] in ("sending", "unknown"):
+        return CallbackResult(notice="Kart şu an gönderiliyor; birkaç saniye sonra yeniden deneyin.")
+    ctx.conn.execute("UPDATE shared_links SET origin = 'undone' WHERE id = ?", (share["id"],))
+    log.info("shared link undone", _event="share.undone", share_id=share["id"], card_state=card["state"] if card else None)
     body = render_share_reply(
         share["title"], share["tr_summary"], share["tr_comment"] or "", share["caveat"] or "", url_host(share["url"]) or "kaynak"
     )
-    text = f"🔗 <b>{html.escape(share['user_name'] or 'Bir üye')}</b> paylaştı\n\n{body}"
-    ctx.conn.execute(
-        "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, text_html, buttons_json, silent, state, "
-        "created_at) VALUES (?, 'reply', ?, ?, ?, ?, 1, 'pending', ?)",
-        (
-            f"pub:{share['id']}", ctx.chat_id, topic["thread_id"], text,
-            dump([[url_button("🔗 Linki aç", share["url"])]]), to_iso(ctx.clock.now()),
-        ),
-    )
-    ctx.conn.execute("UPDATE shared_links SET origin = 'published' WHERE id = ?", (share["id"],))
-    return CallbackResult(notice="Grupta paylaşıldı.")
+    edit = Reply(f"{body}\n\n↩️ <i>Linkler'den kaldırıldı; özet yalnızca sizde.</i>", [[url_button("🔗 Linki aç", share["url"])]])
+    return CallbackResult(notice="Linkler'den kaldırıldı.", edit=edit)
 
 
 # --- düğmeler ------------------------------------------------------------------
 
-MEMBER_CALLBACKS = ("pub", "fu", "mb")
+MEMBER_CALLBACKS = ("pub", "ud", "fu", "fa", "fn", "mb")
 
 
-def member_callback(ctx: Context, callback: IncomingCallback) -> CallbackResult:
-    """Üyelere açık düğmeler (özel sohbette): özeti paylaş, takibi bırak, bugün, takiplerim."""
+async def member_callback(ctx: Context, callback: IncomingCallback) -> CallbackResult:
+    """Üyelere açık düğmeler (özel sohbette): özeti paylaş ya da geri al, takip ekle / bırak, bugün, takiplerim."""
     kind, _, rest = callback.data.partition(":")
     if kind == "pub":
         return publish_share(ctx, callback)
+    if kind == "ud":
+        return await undo_share(ctx, callback)
+    if kind == "fa":
+        reply = follow_term(ctx, callback.user_id, rest)
+        return CallbackResult(notice=html.unescape(_plain(reply.text))[:190])
+    if kind == "fn":  # takip bildiriminin altındaki "takibi bırak": bildirim olduğu gibi kalır
+        term = follows.remove_by_id(ctx.conn, callback.user_id, int(rest)) if rest.isdigit() else None
+        return CallbackResult(notice=f"{term} takipten çıkarıldı." if term else "Bu takip zaten kaldırılmış.")
     if kind == "fu":
         term = follows.remove_by_id(ctx.conn, callback.user_id, int(rest)) if rest.isdigit() else None
         notice = f"{term} takipten çıkarıldı." if term else "Bu takip zaten kaldırılmış."
@@ -268,3 +302,8 @@ def member_callback(ctx: Context, callback: IncomingCallback) -> CallbackResult:
     if kind == "mb" and rest == "follows":
         return CallbackResult(replies=[follows_reply(ctx, callback.user_id)])
     return CallbackResult(notice="Bu düğme artık geçerli değil.")
+
+
+def _plain(text_html: str) -> str:
+    """Kısa bildirim (toast) için: etiketler atılır, ilk satır kalır."""
+    return re.sub(r"<[^>]+>", "", text_html).split("\n", 1)[0]

@@ -142,6 +142,7 @@ class ScoringConfig(BaseModel):
     flow_burst: int = Field(default=0, ge=0)
     post_images: bool = False  # haberin kapak görseli gönderinin üstünde büyük gösterilir
     post_buttons: bool = False  # kaynak / uzun okuma / tartışma linkleri gönderinin altında düğme olur
+    follow_buttons: bool = False  # gönderinin altında "#etiket takip et" düğmesi (asistanı açar)
 
     # Bölüm gönderileri. Eşik ve günlük sınır bölüm başına sections.yaml'dadır.
     post_cap_bypass_score: int = 8  # bölümün günlük sınırı dolsa da bu puan ve üzeri paylaşılır
@@ -157,18 +158,28 @@ class ScoringConfig(BaseModel):
     # Uzun okuma düğmesi grupta, yalnızca düğmeye basan kişiye görünen bir mesaj açar (yeni bir
     # Telegram özelliği; mesaj gösterilemezse bota özelden açılır).
     longread_inline: bool = False
+    # Uzun okuma gönderinin içinde, detayın altında ikinci bir açılır kutu olarak durur.
+    longread_in_post: bool = False
 
     # Konu takibi: üyenin takip ettiği kelime geçen haber paylaşılınca özelden haber verilir.
     follow_max_terms: int = 10
     follow_daily_cap: int = 20  # bir üyeye günde en fazla bu kadar takip bildirimi
 
     welcome_members: bool = False  # gruba katılan üyeye Sohbet konusunda kısa bir karşılama
+    # Grubun katılım / ayrılma / sabitleme / konu düzenleme bildirimleri anında silinir.
+    clean_service_messages: bool = False
+    # Grupta yazılan bot komutuna verilen "asistanda yapalım" yanıtı ve komut bu kadar dakika sonra silinir.
+    group_hint_cleanup_minutes: int = Field(default=60, ge=1, le=1440)
 
     # Üyelerin paylaştığı linkler ("Üyelerden" konusu): bot her linki okuyup kısa bir yorum yazar.
     share_daily_cap_per_user: int = 5  # bir üyenin günde yorumlanan link sayısı
     share_daily_cap: int = 25  # tüm üyeler için günlük üst sınır (LLM bütçesini korur)
     share_max_per_run: int = 3  # tek seferde en fazla bu kadar link işlenir
     share_max_wait_hours: int = 6  # LLM bu sürede kullanılamazsa link yorumsuz kalır
+    # Asistana gönderilen linkin kartı Linkler konusuna kendiliğinden konur; üye bu süre içinde geri alabilir.
+    # Kapalıysa özet yalnızca üyeye gider ve "Grupta paylaş" düğmesiyle paylaşılır.
+    share_autopublish: bool = False
+    share_undo_hours: int = Field(default=24, ge=1, le=72)
     digest_shares: int = 5  # Günün Özeti'nde listelenen üye paylaşımı sayısı
 
     # Günün Özeti: son 24 saatte paylaşılanların en iyileri, her biri gönderisine linkli tek satır.

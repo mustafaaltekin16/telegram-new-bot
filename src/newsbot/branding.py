@@ -56,38 +56,10 @@ def pick_icon(key: str, name: str, icons: dict[str, str]) -> str | None:
     return None
 
 
-async def _marker(receiver: Receiver, chat_id: str, thread_id: int) -> int | None:
-    """Sessiz bir işaret mesajı gönderip hemen siler; kimliği o andaki mesaj sırasını verir."""
-    try:
-        message_id = await receiver.send_now(chat_id, "·", thread_id=thread_id, silent=True)
-        await receiver.delete_messages(chat_id, [message_id])
-    except ActionError:
-        return None
-    return message_id
-
-
-async def _clear_edit_notices(receiver: Receiver, chat_id: str, thread_id: int, before: int, edits: int) -> bool:
-    """Konu düzenlemelerinin gruba bıraktığı "konu düzenlendi" servis mesajlarını siler.
-
-    Telegram bu mesajların kimliğini vermez; iki işaret mesajının arasında kalan kimlikler kullanılır.
-    Arada tam düzenleme sayısı kadar mesaj yoksa araya başka bir mesaj girmiştir: hangisinin bildirim
-    olduğu bilinemeyeceği için hiçbirine dokunulmaz.
-    """
-    after = await _marker(receiver, chat_id, thread_id)
-    notices = list(range(before + 1, after)) if after is not None else []
-    if not notices or len(notices) != edits:
-        return False
-    try:
-        await receiver.delete_messages(chat_id, notices)
-    except ActionError:
-        return False
-    return True
-
-
 async def apply_branding(ctx: Context, receiver: Receiver) -> str:
     """Logoyu ve konu simgelerini uygular, sohbet içi aramayı açar. Sonucu anlatan metni döner."""
     notes: list[str] = []
-    outcome = {"bot_photo": False, "chat_photo": False, "icons": 0, "inline": False, "notices_cleared": False}
+    outcome = {"bot_photo": False, "chat_photo": False, "icons": 0, "inline": False}
     chat_id = ctx.chat_id
     media = ctx.settings.data_dir / "media"
 
@@ -124,17 +96,14 @@ async def apply_branding(ctx: Context, receiver: Receiver) -> str:
         notes.append("⚠️ Konu simgeleri alınamadı.")
     topics = topics_for(ctx.conn, chat_id)
     failed = 0
-    front = topics.get(FRONT) or topics.get(CHAT)  # işaret mesajlarının gittiği konu
-    before: int | None = None
     for topic in wanted_topics(ctx.app):
         row = topics.get(topic.key)
         icon_id = pick_icon(topic.key, topic.name, icons) if row is not None else None
         if icon_id is None or (row["icon_emoji_id"] == icon_id and row["name"] == plain_name(topic.name)):
             continue
-        if before is None and front is not None and not outcome["icons"] and not failed:
-            before = await _marker(receiver, chat_id, front["thread_id"])  # ilk düzenlemeden hemen önce
         try:
-            # Simge emojiyi zaten gösterir; konu adı emojisiz yazılır.
+            # Simge emojiyi zaten gösterir; konu adı emojisiz yazılır. Düzenlemenin gruba bıraktığı
+            # "konu düzenlendi" bildirimini çalışan bot siler (clean_service_messages).
             await receiver.edit_topic(chat_id, row["thread_id"], plain_name(topic.name), icon_id)
         except ActionError:
             failed += 1
@@ -144,10 +113,6 @@ async def apply_branding(ctx: Context, receiver: Receiver) -> str:
             (plain_name(topic.name), icon_id, chat_id, topic.key),
         )
         outcome["icons"] += 1
-    if outcome["icons"] and before is not None:
-        outcome["notices_cleared"] = await _clear_edit_notices(
-            receiver, chat_id, front["thread_id"], before, outcome["icons"]
-        )
     if outcome["icons"]:
         notes.append(f"✅ {outcome['icons']} konunun simgesi ayarlandı.")
     if failed:

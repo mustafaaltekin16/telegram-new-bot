@@ -22,7 +22,8 @@ services:
         max-size: 10m
         max-file: "5"
     healthcheck:
-      test: ["CMD", "python", "-m", "newsbot", "healthcheck"]
+      # Hafif denetim: yalnızca veritabanındaki son döngü zamanına bakar (bkz. src/newsbot/health.py).
+      test: ["CMD", "python", "-m", "newsbot.health"]
       interval: 2m
       timeout: 20s
       retries: 3

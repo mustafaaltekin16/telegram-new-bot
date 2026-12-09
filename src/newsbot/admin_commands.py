@@ -274,7 +274,7 @@ async def _roles(ctx: Context) -> str:
         f"<b>Kurucu</b> — grubun sahibi ve sunucudaki ADMIN_USER_IDS listesi ({founders + len(ctx.settings.admin_ids)} kişi): "
         "her şey; ayarlar, yayını duraklatma, kaynak silme.",
         f"<b>Yönetici</b> — grubun yöneticileri ({len(admins) - founders} kişi): kaynak ekleme, açma, kapatma; durum ve rapor.",
-        "<b>Üye</b> — grubun üyeleri: bota link gönderip özet alma, arşivde arama, Üyelerden konusunda paylaşım.",
+        "<b>Üye</b> — grubun üyeleri: kişisel asistanda link özeti (Linkler'e konur), arşivde arama, konu takibi.",
         "",
         "Birine yönetici yetkisi vermek için onu Telegram'da grubun yöneticisi yapın; almak için yöneticilikten "
         "çıkarın. Bot değişikliği birkaç dakika içinde görür.",

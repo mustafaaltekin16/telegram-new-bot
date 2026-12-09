@@ -48,7 +48,8 @@ def wanted_topics(app: AppConfig) -> list[WantedTopic]:
     return [
         *front,
         *(WantedTopic(key, name, color, read_only=True) for key, name, color in app.news_topic_list),
-        WantedTopic(SHARED, app.shared_topic_name, TOPIC_ICON_COLORS[4], read_only=False),
+        # Linkler'e kartları bot koyar (üyeler linki asistana gönderir); konu üyelere kapalıdır.
+        WantedTopic(SHARED, app.shared_topic_name, TOPIC_ICON_COLORS[4], read_only=True),
         WantedTopic(CHAT, app.chat_topic_name, TOPIC_ICON_COLORS[3], read_only=False),
     ]
 

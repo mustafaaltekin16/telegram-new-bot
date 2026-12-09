@@ -19,6 +19,7 @@ from .config import AppConfig
 from .db import tx
 from .feedback import likes_for
 from .observability import get_logger
+from .publish import assistant_link
 from .stories import post_ref, primary_item
 from .telegram.format import (
     DigestEntry,
@@ -32,6 +33,7 @@ from .telegram.format import (
     turkish_date,
 )
 from .telegram.forum import plain_name
+from .telegram.keyboard import Buttons, dump, url_button
 from .telegram.topics import FRONT, thread_for
 
 log = get_logger(__name__)
@@ -218,10 +220,12 @@ def draw_cover(media_dir: Path | None, name: str, **content) -> str | None:
 def enqueue_parts(
     conn: sqlite3.Connection, prefix: str, chat_id: str, thread_id: int | None, now_iso: str, *,
     messages: list[str], cover: str | None = None, headless: list[str] | None = None, caption: str = "",
+    last_buttons: Buttons | None = None,
 ) -> list[int]:
     """Özet mesajlarını kuyruğa alır; kuyruk satırlarının kimliklerini döner. Kapak varsa: özet tek
     mesajsa ve başlığa sığıyorsa görselin altına yazılır; sığmıyorsa görsel kısa bir başlıkla önden
-    gider, liste (`headless`: başlıksız hali) ardından sessizce gelir. İlk mesaj bildirimlidir."""
+    gider, liste (`headless`: başlıksız hali) ardından sessizce gelir. İlk mesaj bildirimlidir.
+    `last_buttons` son mesajın altına konur."""
     rows: list[tuple[int, str, str | None]] = []  # (parça no, metin, görsel)
     if cover and len(messages) == 1 and caption_fits(messages[0]):
         rows.append((1, messages[0], cover))
@@ -233,9 +237,12 @@ def enqueue_parts(
     ids = []
     for index, (part, text, photo) in enumerate(rows):
         cursor = conn.execute(
-            "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, text_html, photo_path, silent, state, "
-            "created_at) VALUES (?, 'digest', ?, ?, ?, ?, ?, 'pending', ?)",
-            (f"{prefix}:{part}", chat_id, thread_id, text, photo, int(index > 0), now_iso),
+            "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, text_html, photo_path, buttons_json, "
+            "silent, state, created_at) VALUES (?, 'digest', ?, ?, ?, ?, ?, ?, 'pending', ?)",
+            (
+                f"{prefix}:{part}", chat_id, thread_id, text, photo,
+                dump(last_buttons) if index == len(rows) - 1 else None, int(index > 0), now_iso,
+            ),
         )
         if cursor.rowcount:
             ids.append(cursor.lastrowid)
@@ -268,13 +275,15 @@ def commit_digest(
             return 0
 
         total = 0
+        link = assistant_link(conn)
+        assistant = [[url_button("🤖 Kişisel asistan: ara, takip et, link özetle", link)]] if link else None
         for part in plan.parts:
             messages = render_digest(part.view)
             outbox_ids = enqueue_parts(
                 conn, f"digest:{plan.day}" + (f":{part.topic}" if part.topic else ""), chat_id,
                 thread_for(conn, chat_id, part.topic or FRONT), now_iso,
                 messages=messages, cover=covers.get(part.topic), headless=render_digest(part.view, with_header=False),
-                caption=f"<b>{digest_title(part.view)}</b>\n{digest_blocks(part.view)[0]}",
+                caption=f"<b>{digest_title(part.view)}</b>\n{digest_blocks(part.view)[0]}", last_buttons=assistant,
             )
             for outbox_id in outbox_ids:
                 conn.executemany(

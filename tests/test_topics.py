@@ -97,7 +97,7 @@ def test_sections_must_belong_to_a_defined_news_topic():
 
 def test_the_group_has_four_topics_and_no_front_page(bot):
     assert [(topic.key, topic.read_only) for topic in wanted_topics(bot.app)] == [
-        ("ai", True), ("tech", True), ("shared", False), ("chat", False),
+        ("ai", True), ("tech", True), ("shared", True), ("chat", False),
     ]
     assert bot.app.topic_key("security") == "tech" and bot.app.topic_sections("ai") == ["ai_models", "ai_dev"]
 

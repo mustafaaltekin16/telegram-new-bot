@@ -36,12 +36,20 @@ log = get_logger(__name__)
 LAST_HEADLINE_KEY = "last_instant_at"  # anahtar adı eski düzenle aynı kalır
 BOT_USERNAME_KEY = "bot_username"  # süreç başlarken yazılır; bota özelden açılan linkler için
 LONGREAD_START = "lr_"  # "/start lr_<hikâye>" uzun okumayı özelden açar
+FOLLOW_START = "t_"  # "/start t_<etiket>" etiketi takibe alır
+HELLO_START = "merhaba"  # "/start merhaba" asistanın karşılamasını açar
+LINK_START = "link"  # "/start link" asistanı link bekler halde açar
 
 
 def bot_start_link(conn: sqlite3.Connection, parameter: str) -> str | None:
     """Botu özelden, verilen başlangıç parametresiyle açan link; botun adı bilinmiyorsa None."""
     username = kv_get(conn, BOT_USERNAME_KEY)
     return f"https://t.me/{username}?start={parameter}" if username else None
+
+
+def assistant_link(conn: sqlite3.Connection, parameter: str = HELLO_START) -> str | None:
+    """Kişisel asistanı (bota özel sohbet) açan link."""
+    return bot_start_link(conn, parameter)
 
 
 def longread_link(conn: sqlite3.Connection, story: sqlite3.Row) -> str | None:
@@ -58,6 +66,11 @@ def story_view(conn: sqlite3.Connection, story: sqlite3.Row, app: AppConfig) -> 
     discussion = discussion_link(conn, story["id"])
     written = bool(story["tr_title"])
     section = app.section(story["section"])
+    tags = json.loads(story["tags"] or "[]")
+    # Uzun okuma gönderinin içinde açılır kutu olabilir; değilse düğme ya da link olarak verilir.
+    content = json.loads(story["longread_json"]) if story["longread_json"] else None
+    in_post = content is not None and app.scoring.longread_in_post
+    follow_tag = tags[0] if tags and app.scoring.follow_buttons else ""
     return StoryView(
         title=story["tr_title"] if written else story["title_en"],
         url=item["url"],
@@ -67,14 +80,19 @@ def story_view(conn: sqlite3.Connection, story: sqlite3.Row, app: AppConfig) -> 
         summary=story["tr_summary"] or "",
         details=json.loads(story["tr_details"] or "[]"),
         why=story["tr_why"] or "",
-        tags=json.loads(story["tags"] or "[]"),
+        tags=tags,
         event_type=story["event_type"] or "other",
         degraded=not written,
         discussion_url=discussion[0] if discussion else None,
         discussion_points=discussion[1] if discussion else 0,
-        longread_url=longread_link(conn, story),
+        longread=content if in_post else None,
+        longread_url=None if in_post else longread_link(conn, story),
         # Grupta yalnızca basana açılan uzun okuma: düğme bota haber verir, mesajı bot gönderir.
-        longread_callback=f"lr:{story['id']}" if story["longread_json"] and app.scoring.longread_inline else None,
+        longread_callback=(
+            f"lr:{story['id']}" if content is not None and not in_post and app.scoring.longread_inline else None
+        ),
+        follow_tag=follow_tag,
+        follow_url=bot_start_link(conn, f"{FOLLOW_START}{follow_tag}") if follow_tag else None,
     )
 
 
@@ -186,7 +204,7 @@ async def process_posts(
             final_score=story["final_score"],
             degraded=view.degraded,
             headline=story["headline_at"] is not None,
-            longread=bool(view.longread_url or view.longread_callback),
+            longread=bool(view.longread or view.longread_url or view.longread_callback),
         )
     result["posts_queued"] = posted
     result["longreads_published"] = longreads

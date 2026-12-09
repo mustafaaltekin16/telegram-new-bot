@@ -69,6 +69,9 @@ class StoryView:
     longread_url: str | None = None  # uzun okumanın adresi (bota özelden açan link ya da Telegraph sayfası)
     longread_callback: str | None = None  # uzun okumayı grupta, yalnızca basana açan düğmenin verisi
     important: bool = False  # Manşet'siz düzende önemli haberin gönderisi duyurunun kendisidir
+    longread: dict | None = None  # gönderinin içinde açılır kutu olarak duran uzun okuma (lead, sections)
+    follow_tag: str = ""  # "#etiket takip et" düğmesinin etiketi
+    follow_url: str | None = None  # düğmenin açtığı asistan linki
 
 
 @dataclass
@@ -152,8 +155,24 @@ def _detail_box(details: list[str], why: str) -> str:
     return f"<blockquote expandable>{chr(10).join(lines)}</blockquote>"
 
 
+def _longread_box(content: dict, sections: list[dict]) -> str:
+    """Gönderinin içinde, detayın altında duran ikinci açılır kutu: uzun okuma."""
+    lines = ["⚡ <b>Uzun okuma</b>"]
+    if content.get("lead"):
+        lines += ["", f"<b>{_text(content['lead'])}</b>"]
+    for section in sections:
+        lines += ["", f"<b>{_text(section['heading'])}</b>"]
+        if section.get("list"):
+            lines += [f"• {_text(line)}" for line in section["lines"]]
+        else:
+            lines += [_text(line) for line in section["lines"]]
+    lines += ["", f"<i>{_text(LONGREAD_NOTE)}</i>"]
+    return f"<blockquote expandable>{chr(10).join(lines)}</blockquote>"
+
+
 def post_buttons(story: StoryView) -> list[list[dict]]:
-    """Gönderinin altındaki düğmeler: kaynağı aç, uzun okuma, tartışma."""
+    """Gönderinin altındaki düğmeler: kaynağı aç, (gönderide değilse) uzun okuma, tartışma; ikinci
+    satırda etiketi takip et (asistanı açar ve takibi ekler)."""
     row = [{"text": "📖 Kaynağı aç", "url": story.url}]
     if story.longread_callback:
         row.append({"text": "⚡ Uzun okuma", "data": story.longread_callback})
@@ -162,7 +181,10 @@ def post_buttons(story: StoryView) -> list[list[dict]]:
     if story.discussion_url and story.discussion_url != story.url:
         label = f"💬 Tartışma ({story.discussion_points})" if story.discussion_points else "💬 Tartışma"
         row.append({"text": label, "url": story.discussion_url})
-    return [row]
+    rows = [row]
+    if story.follow_url and story.follow_tag:
+        rows.append([{"text": f"🔔 #{story.follow_tag} takip et", "url": story.follow_url}])
+    return rows
 
 
 def render_post(story: StoryView, *, links: bool = True) -> str:
@@ -173,19 +195,30 @@ def render_post(story: StoryView, *, links: bool = True) -> str:
         return "\n".join([*head, "", _footer(story, links=links)])
     head += ["", _text(story.summary)]
 
-    # Uzunluk güvenliği: sınır aşılırsa detay maddeleri sondan başlayarak atılır.
+    # Uzunluk güvenliği: sınır aşılırsa sırayla uzun okumanın son bölümleri, sonra uzun okuma
+    # kutusunun tamamı, en son detay maddeleri sondan başlayarak atılır.
     details = list(story.details)
+    longread = story.longread
+    sections = list(longread.get("sections", [])) if longread else []
     while True:
         if details:
             body = ["", _detail_box(details, story.why)]
         elif story.why:
-            body = ["", f"<b>Neden önemli:</b> {_text(story.why)}", ""]
+            body = ["", f"<b>Neden önemli:</b> {_text(story.why)}"]
         else:
-            body = [""]
-        message = "\n".join([*head, *body, _footer(story, links=links)])
-        if utf16_len(message) <= SAFE_LIMIT or not details:
+            body = []
+        if longread and sections:
+            body.append(_longread_box(longread, sections))
+        gap = [] if body and body[-1].startswith("<blockquote") else [""]  # kutudan sonra boş satır gerekmez
+        message = "\n".join([*head, *body, *gap, _footer(story, links=links)])
+        if utf16_len(message) <= SAFE_LIMIT:
             return message
-        details.pop()
+        if sections:
+            sections.pop()
+        elif details:
+            details.pop()
+        else:
+            return message
 
 
 def first_sentence(text: str) -> str:
@@ -372,7 +405,8 @@ def render_member_welcome(name: str, user_id: int, digest_hour: int, digest_plac
     mention = f'<a href="tg://user?id={user_id}">{_text(name or "yeni üye")}</a>'
     return (
         f"👋 Hoş geldin {mention}! Haberler çıktığı anda kendi bölümüne düşer, her sabah "
-        f"{digest_hour:02d}:00'da {digest_place} Günün Özeti gelir. İlgilenmediğin konuları sessize alabilirsin."
+        f"{digest_hour:02d}:00'da {digest_place} Günün Özeti gelir. Arama, konu takibi ve link özeti için "
+        "aşağıdaki düğmeyle kişisel asistanını aç; orada yazdıklarını yalnızca sen görürsün."
     )
 
 

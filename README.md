@@ -31,11 +31,12 @@ gönderiler olarak iki haber konusundan ilgili olanına paylaşır.
 - **Günün Özeti** her sabah 09:00'da her haber konusuna gelir: o konuda son 24 saatin en iyi haberleri, her
   biri gönderisine linkli tek satır.
 - **Günün Özeti kapaklı gelir**: bot her sabah günün manşetlerinden bir gazete kapağı görseli üretir.
-- **Uzun okuma**: en önemli haberler için 300–450 kelimelik Türkçe açıklama yazısı; Telegram'ın içinde, botla
-  özel sohbette açılır.
+- **Uzun okuma**: en önemli haberler için 300–450 kelimelik Türkçe açıklama yazısı; gönderinin içinde, detayın
+  altında ikinci bir açılır kutu olarak durur.
 - **Haftanın özeti** cuma 17:00'de gelir: haftanın en çok ilgi gören haberleri ve "haftanın haberi" anketi.
-- **Üyeler bota yazar**: link özetletir, arşivde arar (`/ara` ya da herhangi bir sohbette `@bot kelime`), konu
-  takip eder (`/takip kubernetes` → o konuda haber çıkınca özelden bildirim).
+- **Herkesin kişisel asistanı**: bot, özel sohbette her üyenin kendi asistanıdır. Link gönderilince özetler ve
+  kartı Linkler'e koyar; bir kelime yazılınca arşivde arar; haberin altındaki **takip et** düğmesiyle konu
+  takibi açılır ve o konuda haber çıkınca özelden bildirim gelir. Orada yazılanı yalnızca o kişi görür.
 - Aynı haber birden fazla kaynaktan gelse de bir kez paylaşılır.
 
 ## Gazetenin yapısı
@@ -46,8 +47,9 @@ Gazete bir kanal değil, **konuları (topics) açık özel bir gruptur**; Telegr
 |---|---|---|
 | 🧠 Yapay Zeka | Yeni modeller ve araştırmalar; AI ile geliştirme: Claude Code, skills, MCP, agent araçları, Copilot/Cursor/Codex, model API'leri | Hayır |
 | 💻 Yazılım ve Altyapı | Dil ve framework sürümleri, geliştirici araçları; Kubernetes, Docker, bulut, CI/CD, veritabanları; güvenlik açıkları; sektör gündemi | Hayır |
-| 🔗 Linkler | Üyelerin paylaştığı linkler; bot her linkin altına özet ve yorum yazar | Evet |
+| 🔗 Linkler | Üyelerin asistana gönderdiği linklerin kartları: kimin paylaştığı, özet ve yorum | Hayır (kartları bot koyar) |
 | 💬 Sohbet | Üyelerin tartışması; sabitlenmiş tanıtım, duyurular, Haftanın Özeti ve anketi | Evet |
+| Genel | Telegram'ın silinemeyen varsayılan konusu: kapalı ve gizli | Hayır |
 
 **Bölüm ve konu ayrı şeylerdir.** Sınıflandırma altı bölümle yapılır (Modeller ve Araştırma, AI ile Geliştirme,
 Yazılım Geliştirme, Cloud ve DevOps, Güvenlik, Sektör): eşikler, günlük sınırlar, `/rapor` ve özet başlıkları
@@ -57,6 +59,11 @@ konusu olur; `front_topic_name` verilirse ayrı bir Manşet konusu açılır ve 
 Düzen değişince `newsbot setup-forum --prune` eski konuları siler, eksikleri açar; ardından `newsbot brand`.
 
 Okur ilgilenmediği konuyu sessize alır.
+
+**Grup sade kalır.** Katılım, ayrılma, sabitleme ve konu düzenleme bildirimlerini bot anında siler
+(`clean_service_messages`; botun "mesaj silme" yetkisi gerekir). Sohbet'te bir bot komutu yazılırsa
+(`/ara` gibi) bot "bunu kişisel asistanda yapalım" diye kısa bir yanıt ve **🤖 Asistanı aç** düğmesi verir;
+yanıt ve komut 1 saat sonra silinir (`group_hint_cleanup_minutes`). Grupta komut menüsü boştur.
 
 Konusu olmayan bir sohbette (ör. düz bir kanal) bot tek akışa yazar: ayrı duyuru olmaz, önemli haberin
 gönderisi bildirimli gider.
@@ -117,10 +124,15 @@ geliştirmede kullanılabilir; bota yalnızca halka açık haber metinleri gider
 Uzun okuma yalnızca puanı 8 ve üzeri, kaynağa dayalı, makale gövdesi en az 2000 karakter olan haberler için,
 günde en fazla 5 kez yazılır; yazılamazsa gönderi düğmesiz gider ve bekletilmez.
 
-**Varsayılan: Telegram'ın içinde** (`longread_native: true`). Yazı veritabanında durur; gönderideki
-**⚡ Uzun okuma** düğmesi botla özel sohbeti açar ve bot yazıyı oraya başlıklı, maddeli bir "zengin mesaj"
-olarak gönderir (uygulama desteklemiyorsa düz biçimli metin olarak). Hiçbir şey herkese açık bir sayfaya
-çıkmaz; yazıyı yalnızca grup üyeleri alabilir. Kurulum gerektirmez.
+**Varsayılan: gönderinin içinde** (`longread_native: true`, `longread_in_post: true`). Yazı veritabanında
+durur ve gönderide **Detay** kutusunun altına ikinci bir açılır kutu olarak, "⚡ Uzun okuma" başlığıyla
+konur; bota gitmeye gerek kalmaz. Gönderi Telegram'ın 4096 karakter sınırına sığmazsa sırayla uzun okumanın
+son bölümleri, sonra kutunun tamamı, en son detay maddeleri kısaltılır. Hiçbir şey herkese açık bir sayfaya
+çıkmaz. Kurulum gerektirmez.
+
+`longread_in_post: false` yapılırsa gönderide **⚡ Uzun okuma** düğmesi olur; düğme asistanı açar ve yazı
+oraya başlıklı, maddeli bir "zengin mesaj" olarak gelir (uygulama desteklemiyorsa düz biçimli metin olarak).
+Eski gönderilerdeki uzun okuma düğmeleri bu şekilde çalışmaya devam eder.
 
 `longread_inline: true` yapılırsa düğme yazıyı grubun içinde, yalnızca dokunan kişinin gördüğü geçici bir
 mesajla açmayı dener; olmazsa yine özel sohbete yönlendirir. Deneyseldir, varsayılan kapalıdır.
@@ -176,35 +188,61 @@ işlenir; pay tükenirse bot haberleri biriktirerek (eski düzen) çalışır ve
   ve 1–2 cümlelik özet.
 - Haber sayfasının kapak görseli (og:image) gönderinin **üstünde büyük** gösterilir (`post_images`). Görseli bot
   indirmez; Telegram gösterir. Görsel yoksa ya da alınamazsa gönderi görselsiz gider, bekletilmez.
-- Linkler gönderinin altında **düğme** olur (`post_buttons`): 📖 Kaynağı aç · ⚡ Uzun okuma · 💬 Tartışma.
-- Ayrıntılar dokununca açılan **Detay** kutusundadır; etiketler (#python, #kubernetes…) tıklanabilir.
+- Linkler gönderinin altında **düğme** olur (`post_buttons`): 📖 Kaynağı aç · 💬 Tartışma. İkinci satırda
+  haberin ilk etiketi için **🔔 #kubernetes takip et** düğmesi (`follow_buttons`): dokunan üyenin asistanı
+  açılır, takip tek dokunuşla eklenir.
+- Ayrıntılar dokununca açılan **Detay** kutusundadır; önemli haberlerde altında **⚡ Uzun okuma** kutusu da
+  vardır. Etiketler (#python, #kubernetes…) tıklanabilir.
+- Günün Özeti'nin altında **🤖 Kişisel asistan: ara, takip et, link özetle** düğmesi durur.
 - Üyeler gönderiye 👍 / 👎 bırakır; bot bunları kaydeder (bkz. Geri bildirim).
 
-## Üyeler için
+## Üyeler için: kişisel asistan
 
-**Grupta — 🔗 Linkler konusu.** Üye bir link (haber, X gönderisi, blog) atar; bot mesajın altına sessiz bir
-yanıt yazar: Türkçe başlık, 2–3 cümlelik özet, geliştirici gözüyle kısa bir **yorum** ve gerekiyorsa bir çekince.
-Link gazetede zaten paylaşılmışsa bot o gönderiyi gösterir.
+Grup okuma ve sohbet yeridir; bot ise **herkesin kendi asistanıdır** ve özel sohbette çalışır. Orada
+yazılanları, aranan ve takip edilen konuları yalnızca o kişi görür. Grubun üyesi olmayanlara bot hiç yanıt vermez.
 
-**Özelden — bota yazarak.** Grubun üyesi olan herkes bota özelden yazabilir (grupta olmayanlara bot yanıt vermez):
+**Asistana giden yollar.** Bot grubun her yerinden tek dokunuşla açılır ve açıldığı iş hazır gelir:
+
+| Nerede | Düğme | Ne olur |
+|---|---|---|
+| Haber gönderisi | 🔔 #etiket takip et | Asistan açılır, etiket takibe alınır |
+| Linkler kartı | ➕ Sen de link ekle | Asistan link bekler halde açılır |
+| Günün Özeti | 🤖 Kişisel asistan | Karşılama ve alt klavye |
+| Sabit tanıtım (Sohbet) | 🤖 Asistanı aç · 🔎 Haber ara | Asistan açılır / mesaj kutusuna `@bot ` yazılır |
+| Yeni üye karşılaması | 🤖 Asistanı aç | Karşılama ve alt klavye |
+
+Bota ilk kez gelen kişi, istediği işin sonucundan hemen sonra kısa bir karşılama da alır. Telegram'ın "Bu bot
+ne yapabilir?" ekranı ve profil açıklaması `/tanitim` ile ayarlanır.
+
+**Alt klavye.** Asistanda ekranın altında hep duran düğmeler: **📅 Bugün · 🔎 Ara · 🔔 Takiplerim · ❓ Yardım**
+(yönetici ve kurucuda ayrıca **⚙️ Panel**). Komut ezberlemek gerekmez; komutlar yine de çalışır.
+
+**Ne yazılırsa anlar:**
 
 | Ne yazılır | Ne olur |
 |---|---|
-| Bir link | Bot özeti ve yorumu yalnızca o kişiye yazar; altındaki **📣 Grupta paylaş** düğmesi özeti Linkler konusuna taşır |
-| `/bugun` | Son 24 saatin öne çıkan haberleri, bölümdeki gönderilerine linkli |
-| `/ara kelime` | Daha önce paylaşılan haberlerde arar (Türkçe harf duyarsız, son 180 gün) |
-| `/takip kelime` | Konu takibi: başlığında, özetinde ya da etiketinde bu kelime geçen bir haber paylaşılınca bot özelden haber verir |
-| `/takipler`, `/birak kelime` | Takip edilen konular (her birinin yanında bırakma düğmesi) / takibi bırakma |
-| `/start`, `/yardim` | Gazetenin ve botun kısa tanıtımı, düğmeli ana menü |
+| Bir link | Okur, özetler, yorumlar; kartı **Linkler** konusuna kendisi koyar. Kişiye özeti gösterir, altında **📍 Linkler'de gör** ve **↩️ Geri al** (24 saat, `share_undo_hours`). Aynı link 30 gün içinde ikinci kez konmaz; var olan kart gösterilir. Link gazetede zaten paylaşılmış bir habere aitse o gönderi gösterilir. |
+| Bir kelime (`kubernetes`) | Daha önce paylaşılan haberlerde arar (Türkçe harf duyarsız, son 180 gün); sonuçlar gönderilerine linkli. Altında **🔔 Takip et** düğmesi; sonuç yoksa "takip edeyim mi?" diye sorar. |
+| `/bugun` · 📅 Bugün | Bugün paylaşılan haberler, bölümlere göre |
+| `/ara kelime` · 🔎 Ara | Arama; düğme, yazdıkça sonuç gösteren sohbet içi aramayı da açar |
+| `/takip kelime` | Konu takibi: başlığında, özetinde ya da etiketinde bu kelime geçen bir haber paylaşılınca bildirim |
+| `/takipler` · 🔔 Takiplerim | Takip edilen konular (her birinin yanında bırakma düğmesi); `/birak kelime` da çalışır |
+| `/start`, `/yardim` · ❓ Yardım | Asistanın kısa tanıtımı ve alt klavye |
+
+`share_autopublish: false` yapılırsa eski akış döner: özet yalnızca kişiye gider, **📣 Grupta paylaş** düğmesi
+kartı Linkler'e koyar. Linkler konusu üyelere kapalıdır; yöneticilerin oraya doğrudan attığı linkler yine
+mesajın altında yanıtlanır.
+
+**Takip bildirimi.** Takip edilen konuda haber çıkınca özelden kısa bir bildirim gelir: başlık, tek cümle,
+**📰 Habere git** ve **🔕 Takibi bırak**. Üye başına en fazla 10 konu, günde en fazla 20 bildirim
+(`follow_max_terms`, `follow_daily_cap`). Kısa kelimeler (≤3 harf, ör. `go`) yalnızca tam kelime olarak eşleşir.
+Gruptan ayrılan üyenin takipleri silinir.
 
 **Sohbet içi arama.** Herhangi bir sohbette mesaj kutusuna `@bot_adı kelime` yazınca arşivdeki haberler liste
-olarak çıkar; seçilen haber o sohbete başlığı, özeti ve linkiyle gönderilir. Yalnızca grup üyelerine sonuç döner.
+olarak çıkar; listeyi yalnızca arayan görür, seçilen haber o sohbete başlığı, özeti ve linkiyle gönderilir.
 
-**Takip.** Üye başına en fazla 10 konu, günde en fazla 20 bildirim (`follow_max_terms`, `follow_daily_cap`).
-Kısa kelimeler (≤3 harf, ör. `go`) yalnızca tam kelime olarak eşleşir. Gruptan ayrılan üyenin takipleri silinir.
-
-**Karşılama.** Gruba yeni katılan üyeye Sohbet konusunda kısa bir hoş geldin mesajı yazılır (`welcome_members`,
-saatte en fazla 6).
+**Karşılama.** Gruba yeni katılan üyeye Sohbet konusunda kısa bir hoş geldin mesajı ve **🤖 Asistanı aç**
+düğmesi gider (`welcome_members`, saatte en fazla 6); katılım bildiriminin kendisi silinir.
 
 - X / Twitter gönderileri herkese açık gömme servisi üzerinden okunur; giriş gerektiren içerik okunamaz.
 - Sınırlar: üye başına günde 5, toplamda günde 25 yorum. Kota bittiyse paylaşım bekler; 6 saat içinde
@@ -212,9 +250,10 @@ saatte en fazla 6).
 - Manşet düzeninde yorumlanan grup paylaşımları ertesi sabah Günün Özeti'nde ayrıca listelenir; sade düzende
   zaten kendi konularında durdukları için listelenmez.
 
-**Tanıtım.** `/tanitim` (ya da `newsbot intro`) Sohbet'e (Manşet varsa oraya) bir "hoş geldiniz / nasıl okunur"
-mesajı gönderip sabitler, botun adını ("Teknoloji Gazetesi") ve profil açıklamasını ayarlar. Yeniden
-çalıştırıldığında aynı mesajı günceller.
+**Tanıtım.** `/tanitim` (ya da `newsbot intro`) Sohbet'e (Manşet varsa oraya) kısa bir "konular, nasıl okunur,
+kişisel asistanınız" mesajı gönderip sabitler; altında **🤖 Asistanı aç** ve **🔎 Haber ara** düğmeleri
+vardır. Botun adını ("Teknoloji Gazetesi"), "Bu bot ne yapabilir?" metnini ve profil açıklamasını da ayarlar.
+Yeniden çalıştırıldığında aynı mesajı günceller.
 
 Bot mesajları Telegram'a kendisi sorarak alır (getUpdates); açık bir web sunucusu gerekmez. Aynı botu aynı
 anda yalnızca **bir** süreç dinleyebilir: `newsbot run` sunucuda çalışırken başka bir yerde çalıştırmayın.
@@ -378,7 +417,10 @@ ya da `newsbot once` ile zamanlanmış bir işte çalıştırabilirsiniz.
 | Bot gruptan çıkarıldı, yetkisi alındı ya da konu silindi | Gönderim 1 saat duraklar, mesajlar kuyrukta kalır, yöneticiye bildirilir. |
 | Bölümün konusu tanımlı değil | Haber Manşet'e (yoksa Sohbet'e) düşer, yöneticiye uyarı gider; `newsbot setup-forum` konuyu oluşturur. |
 | Bir üye botu engellemiş ya da bota hiç yazmamış | Yalnızca ona giden özel mesaj düşer; grup gönderimi etkilenmez. |
-| Uzun okuma yazarı (ya da Telegraph) çalışmıyor | Gönderi uzun okuma düğmesi olmadan, bekletilmeden gider. |
+| Uzun okuma yazarı (ya da Telegraph) çalışmıyor | Gönderi uzun okuma kutusu olmadan, bekletilmeden gider. |
+| Gönderi 4096 karaktere sığmıyor | Önce uzun okumanın son bölümleri, sonra uzun okuma kutusu, en son detay maddeleri kısaltılır. |
+| Botun mesaj silme yetkisi yok | Servis bildirimleri ve grupta yazılan komutlar grupta kalır; başka bir şey etkilenmez. |
+| Linkler'deki kart geri alınamadı (silinemedi) | Üyeye "biraz sonra yeniden deneyin" denir; kart ve paylaşım olduğu gibi kalır. |
 | Kapak görseli çizilemedi ya da gönderilemedi | Özet görselsiz, düz metin olarak gider. |
 | Zengin mesaj kabul edilmedi | Uzun okuma klasik biçimli metin olarak gönderilir. |
 | Bot grup fotoğrafını değiştiremiyor | Logo kurucuya dosya olarak gönderilir; elle ayarlanır. |

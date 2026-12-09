@@ -21,6 +21,7 @@ longread_daily_cap: 5
 longread_min_body_chars: 2000 # makale gövdesi bundan kısaysa uzun okuma yazılmaz
 longread_native: true         # yazı Telegram içinde açılır (bota özelden); false + Telegraph anahtarı = herkese açık sayfa
 longread_inline: false        # deneysel: yazı grupta, yalnızca düğmeye basana görünen mesaj olarak açılır
+longread_in_post: true        # yazı gönderinin içinde, detayın altında ikinci açılır kutu olarak durur
 
 # Günün Özeti (Manşet): son 24 saatte paylaşılanların en iyileri, her biri gönderisine linkli tek satır.
 digest_size: 10
@@ -43,7 +44,10 @@ flow_burst: 50
 
 # Görünüm
 post_images: true             # haber sayfasının kapak görseli gönderinin üstünde büyük gösterilir
-post_buttons: true            # kaynak / uzun okuma / tartışma linkleri gönderinin altında düğme olur
+post_buttons: true            # kaynak / tartışma linkleri gönderinin altında düğme olur
+follow_buttons: true          # gönderinin altında "#etiket takip et" düğmesi; dokununca asistan açılır
+clean_service_messages: true  # katılım / ayrılma / sabitleme / konu düzenleme bildirimleri anında silinir
+group_hint_cleanup_minutes: 60 # grupta yazılan komuta verilen "asistanda yapalım" yanıtı bu kadar dakika sonra silinir
 
 # Türkçe yazar (pay yokken): bir grup (5 hikâye) dolunca, en eskisi bu kadar bekleyince ya da önemli haber olunca çalışır.
 writer_max_wait_minutes: 20
@@ -63,6 +67,8 @@ share_daily_cap_per_user: 5   # bir üyenin günde yorumlanan link sayısı
 share_daily_cap: 25           # tüm üyeler için günlük üst sınır (LLM bütçesini korur)
 share_max_per_run: 3          # tek seferde işlenen link sayısı
 share_max_wait_hours: 6       # LLM bu sürede kullanılamazsa link yorumsuz kalır
+share_autopublish: true       # asistana gönderilen linkin kartı Linkler'e kendiliğinden konur
+share_undo_hours: 24          # üye kartı bu süre içinde "Geri al" ile kaldırabilir
 digest_shares: 5              # Günün Özeti'nde listelenen üye paylaşımı sayısı
 
 # Üyeler

@@ -93,7 +93,7 @@ async def test_roles_come_from_the_group(bot, receiver, sender):
 async def test_command_menus_are_registered_per_role(bot, receiver):
     await scheduler.register_menus(bot)
 
-    assert [name for name, _ in receiver.default_commands] == ["start", "bugun", "ara", "takip", "takipler", "birak", "yardim"]
+    assert [name for name, _ in receiver.default_commands] == ["bugun", "ara", "takip", "takipler", "yardim"]
     founders, editors = receiver.registered
     assert founders == ([FOUNDER_ID, OWNER_ID], commands_for(FOUNDER)) and editors == ([EDITOR_ID], commands_for(ADMIN))
     assert "ayarlar" in dict(commands_for(FOUNDER)) and "ayarlar" not in dict(commands_for(ADMIN))
@@ -283,7 +283,8 @@ async def test_liked_stories_are_marked_in_the_daily_recap(bot, receiver, sender
 
 async def test_member_gets_a_private_summary_and_can_publish_it_to_the_group(bot, receiver, sender, backend, conn, clock):
     (welcome,) = await say(bot, receiver, sender, private(1, "/start", user=MEMBER_ID, name="Ayşe"))
-    assert welcome["text"].startswith("Merhaba Ayşe") and "/ara" in welcome["text"] and "/takip" in welcome["text"]
+    assert welcome["text"].startswith("Merhaba Ayşe") and "Link gönderin" in welcome["text"]
+    assert [button["text"] for row in welcome["buttons"] for button in row] == ["📅 Bugün", "🔎 Ara", "🔔 Takiplerim", "❓ Yardım"]
 
     link = "https://blog.example/yeni-arac"
     (summary,) = await say(bot, receiver, sender, private(2, f"buna bak {link}", user=MEMBER_ID, name="Ayşe", urls=[link]))
@@ -341,7 +342,7 @@ async def test_archive_search_matches_turkish_text_and_tags(bot, receiver, sende
     assert "bulamadım" in missing["text"] and "&lt;b&gt;yok&lt;/b&gt;" in missing["text"]
 
     (usage,) = await say(bot, receiver, sender, private(7, "/ara", user=MEMBER_ID))
-    assert "Kullanım" in usage["text"]
+    assert "Ne arayalım" in usage["text"]
 
 
 # --- tanıtım ve yedek ---------------------------------------------------------

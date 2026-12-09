@@ -1,5 +1,7 @@
-"""Üyelerin paylaştığı linkler: "Üyelerden" konusuna atılan her link okunur ve bot, mesajın altına
-kısa bir Türkçe özet ve değerlendirme yazar. Yorumlanan paylaşımlar Günün Özeti'nde de listelenir.
+"""Üyelerin paylaştığı linkler. Üye linki kişisel asistana (bota özelden) gönderir; bot okuyup kısa
+bir Türkçe özet ve değerlendirme yazar, özeti üyeye gösterir ve kartı Linkler konusuna kendisi koyar
+(üye belirli bir süre içinde geri alabilir). Linkler konusuna doğrudan atılan linkler (yalnızca
+yöneticiler yazabilir) mesajın altında yanıtlanır.
 
 Link gazetede zaten paylaşılmış bir habere aitse model çağrılmaz; bot o gönderiyi gösterir.
 İçerik güvenilmez veridir: adres çekilmeden önce denetlenir, model çıktısı düz metin olarak
@@ -8,6 +10,7 @@ yerleştirilir ve yanıttaki tek link üyenin kendi linkidir.
 
 from __future__ import annotations
 
+import html
 import json
 import sqlite3
 import time
@@ -25,10 +28,11 @@ from .llm.schemas import ShareComment
 from .llm.writer import clean_text
 from .normalize import is_http_url, strip_html, url_hash, url_host
 from .observability import get_logger
+from .publish import LINK_START, assistant_link
 from .stories import post_ref
 from .telegram.format import channel_message_url, render_share_notice, render_share_reply
 from .telegram.inbox import IncomingMessage
-from .telegram.keyboard import action_button, dump
+from .telegram.keyboard import Buttons, action_button, dump, url_button
 from .telegram.topics import SHARED, topics_for
 
 log = get_logger(__name__)
@@ -43,10 +47,11 @@ TITLE_CHARS, SUMMARY_CHARS, COMMENT_CHARS, CAVEAT_CHARS = 110, 480, 420, 200
 DONE = ("commented", "known")
 TURKISH_LETTERS = set("çğıöşüÇĞİÖŞÜ")
 ASCII_CHECK_CHARS = 150  # bu uzunlukta Türkçe metinde hiç Türkçe harf yoksa model harfleri düzleştirmiştir
+DUPLICATE_DAYS = 30  # aynı link bu süre içinde Linkler'e ikinci kez konmaz
 
 
 def is_share(message: IncomingMessage, conn: sqlite3.Connection, chat_id: str) -> bool:
-    """Mesaj, gazetenin "Üyelerden" konusuna bir üyenin attığı link mi?"""
+    """Mesaj, Linkler konusuna atılmış bir link mi? (Konu üyelere kapalıdır; yalnızca yöneticiler yazabilir.)"""
     if message.chat_id != chat_id or message.is_bot or message.user_id is None or not message.urls:
         return False
     topic = topics_for(conn, chat_id).get(SHARED)
@@ -74,24 +79,29 @@ def record_share(conn: sqlite3.Connection, message: IncomingMessage, now: dateti
 
 
 async def process_shares(
-    conn: sqlite3.Connection, llm: LLMClient | None, http: httpx.AsyncClient, app: AppConfig, clock: Clock
+    conn: sqlite3.Connection, llm: LLMClient | None, http: httpx.AsyncClient, app: AppConfig, clock: Clock,
+    group_chat_id: str | None = None,
 ) -> dict:
     """Bekleyen paylaşımları yorumlar ve yanıtları kuyruğa alır. Döngü özeti döner."""
     cfg = app.scoring
     pending = conn.execute(
         "SELECT * FROM shared_links WHERE status = 'pending' ORDER BY id LIMIT ?", (cfg.share_max_per_run,)
     ).fetchall()
-    result = {"shares_commented": 0, "shares_skipped": 0}
+    result = {"shares_commented": 0, "shares_skipped": 0, "shares_published": 0}
     for share in pending:
         started = time.monotonic()
-        outcome = await _process_one(conn, llm, http, app, clock, share)
+        outcome = await _process_one(conn, llm, http, app, clock, share, group_chat_id)
         if outcome == "waiting":
             break  # LLM kullanılamıyor; sıradakiler de bekler
+        published = outcome == "published"
+        outcome = "commented" if published else outcome
         result["shares_commented" if outcome in DONE else "shares_skipped"] += 1
+        result["shares_published"] += published
         # Paylaşım başına tek satır; üyenin adı, linki ve metni loglanmaz.
         emit = log.warning if outcome == "failed" else log.info
         emit(
             "shared link processed", _event="share.processed", share_id=share["id"], outcome=outcome,
+            origin=share["origin"], published=published,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
     return result
@@ -99,7 +109,7 @@ async def process_shares(
 
 async def _process_one(
     conn: sqlite3.Connection, llm: LLMClient | None, http: httpx.AsyncClient, app: AppConfig, clock: Clock,
-    share: sqlite3.Row,
+    share: sqlite3.Row, group_chat_id: str | None = None,
 ) -> str:
     cfg, now = app.scoring, clock.now()
     if now - from_iso(share["created_at"]) > timedelta(hours=cfg.share_max_wait_hours):
@@ -111,6 +121,14 @@ async def _process_one(
         conn.execute("UPDATE shared_links SET story_id = ?, title = ? WHERE id = ?", (story_id, title, share["id"]))
         text = render_share_notice("Bu haber gazetede paylaşıldı:", link_url=post_url, link_label=title)
         return _finish(conn, share, "known", now, text)
+
+    autopublish = share["origin"] == "private" and cfg.share_autopublish and group_chat_id is not None
+    if autopublish:
+        existing = _existing_card(conn, share, now)
+        if existing is not None:  # aynı link yakın zamanda Linkler'e konmuş: kart gösterilir
+            card_url, title, day = existing
+            text = render_share_notice(f"Bu link {day} tarihinde Linkler'e eklendi:", link_url=card_url, link_label=title)
+            return _finish(conn, share, "known", now, text)
 
     limit = _limit_reason(conn, share, app, now)
     if limit:
@@ -153,9 +171,66 @@ async def _process_one(
         (title, summary, comment, caveat, share["id"]),
     )
     text = render_share_reply(title, summary, comment, caveat, url_host(share["url"]) or "kaynak")
+    share = conn.execute("SELECT * FROM shared_links WHERE id = ?", (share["id"],)).fetchone()
+    if autopublish and queue_card(conn, share, group_chat_id, now):
+        # Kart Linkler'e konur; üye özeti görür ve isterse belirli süre içinde geri alır.
+        topic = topics_for(conn, group_chat_id)[SHARED]
+        topic_url = channel_message_url(group_chat_id, topic["thread_id"])
+        text += f"\n\n✅ <i>Linkler'e eklendi. {cfg.share_undo_hours} saat içinde geri alabilirsiniz.</i>"
+        buttons: Buttons = [[url_button("📍 Linkler'de gör", topic_url)]] if topic_url else []
+        buttons.append([action_button("↩️ Geri al", f"ud:{share['id']}")])
+        _finish(conn, share, "commented", now, text, buttons)
+        return "published"
     # Özelden gelen özet yalnızca üyeye gider; isterse tek dokunuşla grupta paylaşır.
     buttons = [[action_button("📣 Grupta paylaş", f"pub:{share['id']}")]] if share["origin"] == "private" else None
     return _finish(conn, share, "commented", now, text, buttons)
+
+
+def card_text(share: sqlite3.Row) -> str:
+    """Linkler konusundaki kart: kimin paylaştığı, botun özeti ve yorumu."""
+    body = render_share_reply(
+        share["title"], share["tr_summary"], share["tr_comment"] or "", share["caveat"] or "",
+        url_host(share["url"]) or "kaynak",
+    )
+    return f"🔗 <b>{html.escape(share['user_name'] or 'Bir üye')}</b> paylaştı\n\n{body}"
+
+
+def queue_card(conn: sqlite3.Connection, share: sqlite3.Row, chat_id: str, now: datetime) -> bool:
+    """Yorumlanmış paylaşımın kartını Linkler konusuna kuyruğa alır; konu yoksa False."""
+    topic = topics_for(conn, chat_id).get(SHARED)
+    if topic is None:
+        return False
+    row = [url_button("🔗 Linki aç", share["url"])]
+    link = assistant_link(conn, LINK_START)
+    if link:
+        row.append(url_button("➕ Sen de link ekle", link))
+    conn.execute(
+        "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, thread_id, text_html, buttons_json, silent, state, "
+        "created_at) VALUES (?, 'reply', ?, ?, ?, ?, 1, 'pending', ?)",
+        (f"pub:{share['id']}", chat_id, topic["thread_id"], card_text(share), dump([row]), to_iso(now)),
+    )
+    conn.execute("UPDATE shared_links SET origin = 'published' WHERE id = ?", (share["id"],))
+    return True
+
+
+def _existing_card(conn: sqlite3.Connection, share: sqlite3.Row, now: datetime) -> tuple[str, str, str] | None:
+    """Aynı link son günlerde Linkler'e konmuşsa (kartın linki, başlık, tarih)."""
+    row = conn.execute(
+        "SELECT s.title, s.created_at, o.chat_id, o.thread_id, o.tg_message_id, o.state FROM shared_links s "
+        "JOIN outbox o ON o.dedup_key = 'pub:' || s.id WHERE s.url = ? AND s.origin = 'published' AND s.id != ? "
+        "AND s.created_at >= ? ORDER BY s.id DESC LIMIT 1",
+        (share["url"], share["id"], to_iso(now - timedelta(days=DUPLICATE_DAYS))),
+    ).fetchone()
+    if row is None:
+        return None
+    if row["state"] == "sent" and row["tg_message_id"]:
+        url = channel_message_url(row["chat_id"], row["tg_message_id"], row["thread_id"])
+    else:
+        url = channel_message_url(row["chat_id"], row["thread_id"]) if row["thread_id"] else None
+    if url is None:
+        return None
+    day = row["created_at"][:10]
+    return url, row["title"] or url_host(share["url"]) or "Linkler", f"{day[8:10]}.{day[5:7]}.{day[:4]}"
 
 
 def _flattened(text: str) -> bool:

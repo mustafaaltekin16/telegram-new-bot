@@ -1,7 +1,7 @@
 """Gelen Telegram güncellemeleri (getUpdates) ve botun etkileşimli işlemleri.
 
-Bot şunları dinler: mesajlar (özelden komutlar ve linkler, grubun "Üyelerden" konusundaki linkler),
-düğme tıklamaları, gönderilere verilen tepkiler, sohbet içi aramalar ("@bot kelime") ve gruba
+Bot şunları dinler: mesajlar (kişisel asistana özelden yazılanlar; grupta servis bildirimleri ve yazılan
+komutlar), düğme tıklamaları, gönderilere verilen tepkiler, sohbet içi aramalar ("@bot kelime") ve gruba
 katılan / ayrılan üyeler. Web sunucusu gerekmez; süreç Telegram'a kendisi sorar. Aynı bot için aynı anda tek süreç dinleyebilir (Telegram ikincisine 409 döner).
 """
 
@@ -18,6 +18,18 @@ MAX_TEXT_CHARS = 4000
 # Tepkiler ve üyelik değişiklikleri varsayılan listede yoktur; açıkça istenir.
 ALLOWED_UPDATES = ["message", "callback_query", "message_reaction", "inline_query", "chat_member"]
 MEMBER_STATUSES = ("creator", "administrator", "member", "restricted")
+# Grubu kalabalıklaştıran servis mesajları (alan adı -> tür). "Konu oluşturuldu" mesajı konunun
+# kendisidir; silinirse konu da silinir, bu yüzden listede yoktur.
+SERVICE_FIELDS = {
+    "new_chat_members": "joined",
+    "left_chat_member": "left",
+    "pinned_message": "pinned",
+    "forum_topic_edited": "topic_edited",
+    "forum_topic_closed": "topic_closed",
+    "forum_topic_reopened": "topic_reopened",
+    "general_forum_topic_hidden": "general_hidden",
+    "general_forum_topic_unhidden": "general_unhidden",
+}
 
 
 class ReceiveError(Exception):
@@ -40,6 +52,7 @@ class IncomingMessage:
     is_bot: bool
     text: str
     urls: tuple[str, ...] = ()
+    service: str | None = None  # servis mesajının türü (katılım, sabitleme...); normal mesajda None
 
 
 @dataclass(frozen=True)
@@ -169,11 +182,14 @@ class AiogramReceiver:
                 continue  # kişi bota henüz yazmamış olabilir; menü olmadan da komutlar çalışır
 
     async def register_default_commands(self, commands: list[tuple[str, str]]) -> None:
-        """Herkesin özel sohbette gördüğü komut menüsü (üye komutları)."""
-        from aiogram.types import BotCommand, BotCommandScopeAllPrivateChats
+        """Herkesin özel sohbette gördüğü komut menüsü (üye komutları). Grupta menü boştur: grupta "/"
+        yazana komut önerilmez; bu işler kişisel asistanda yapılır."""
+        from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeAllPrivateChats, BotCommandScopeDefault
 
         menu = [BotCommand(command=name, description=description) for name, description in commands]
         await self._call(self._bot.set_my_commands, menu, scope=BotCommandScopeAllPrivateChats())
+        for scope in (BotCommandScopeAllGroupChats(), BotCommandScopeDefault()):
+            await self._call(self._bot.delete_my_commands, scope=scope)
 
     async def answer_callback(self, callback_id: str, text: str = "", alert: bool = False, url: str | None = None) -> None:
         await self._call(self._bot.answer_callback_query, callback_id, text=text[:190] or None, show_alert=alert, url=url)
@@ -368,4 +384,5 @@ def _parse(update) -> Event | None:
         is_bot=bool(user and user.is_bot),
         text=text[:MAX_TEXT_CHARS],
         urls=tuple(dict.fromkeys(url.strip() for url in urls if url and url.strip())),
+        service=next((kind for name, kind in SERVICE_FIELDS.items() if getattr(message, name, None)), None),
     )

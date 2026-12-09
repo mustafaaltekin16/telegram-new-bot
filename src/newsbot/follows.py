@@ -127,10 +127,10 @@ def _notify(ctx: Context, story: sqlite3.Row, follows: list[sqlite3.Row], now: d
     conn, cfg = ctx.conn, ctx.app.scoring
     section = ctx.app.section(story["section"])
     haystack = haystack_for(story, section.label if section else "")
-    matched: dict[int, str] = {}  # üye -> eşleşen ilk kelime
+    matched: dict[int, sqlite3.Row] = {}  # üye -> eşleşen ilk takip
     for follow in follows:
         if follow["user_id"] not in matched and matches(follow["term_fold"], haystack):
-            matched[follow["user_id"]] = follow["term"]
+            matched[follow["user_id"]] = follow
     if not matched:
         return 0
     url = story_url(conn, story["id"], ctx.app)
@@ -142,7 +142,7 @@ def _notify(ctx: Context, story: sqlite3.Row, follows: list[sqlite3.Row], now: d
     text_for = lambda term: render_follow_notice(term, story["tr_title"] or story["title_en"], story["tr_summary"] or "")  # noqa: E731
     day_start = to_iso(local_day_start(now, cfg.tz))
     queued = 0
-    for user_id, term in matched.items():
+    for user_id, follow in matched.items():
         sent_today = conn.execute(
             "SELECT COUNT(*) FROM outbox WHERE dedup_key LIKE 'follow:%' AND chat_id = ? AND created_at >= ?",
             (str(user_id), day_start),
@@ -152,6 +152,9 @@ def _notify(ctx: Context, story: sqlite3.Row, follows: list[sqlite3.Row], now: d
         queued += conn.execute(
             "INSERT OR IGNORE INTO outbox (dedup_key, kind, chat_id, text_html, buttons_json, silent, state, created_at) "
             "VALUES (?, 'admin', ?, ?, ?, 0, 'pending', ?)",
-            (f"follow:{story['id']}:{user_id}", str(user_id), text_for(term), dump([row]), to_iso(now)),
+            (
+                f"follow:{story['id']}:{user_id}", str(user_id), text_for(follow["term"]),
+                dump([row, [action_button(f"🔕 Takibi bırak: {follow['term']}", f"fn:{follow['id']}")]]), to_iso(now),
+            ),
         ).rowcount
     return queued
