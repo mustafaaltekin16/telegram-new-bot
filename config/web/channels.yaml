@@ -1,0 +1,79 @@
+# Admin şablonları: kullanıcıların tek tıkla takip ettiği hazır kanallar.
+# `haber seed` komutu bu dosyayı veritabanına uygular (var olanı günceller, silmez).
+#
+#   slug          Adres: /kanal/<slug>. Yayına başladıktan sonra değiştirmeyin.
+#   criteria      Bu kanala hangi haberlerin gireceği; yapay zeka bu tarife göre karar verir.
+#   keywords      Ön kapı: boşsa kaynağın her haberi değerlendirilir. Doluysa en az biri geçmeli.
+#   sources       Kaynak kimlikleri (config/sources.yaml ve config/web/sources.yaml).
+#   source_hints  Gazete kaynaklarından bu bölüm ipucunu taşıyanların hepsi.
+
+templates:
+  - slug: yapay-zeka
+    title: Yapay Zeka
+    description: Yeni modeller, araştırmalar ve yapay zekayla ürün geliştirme.
+    category: Teknoloji
+    criteria: >
+      Önemli yapay zeka gelişmeleri: yeni modeller ve sürümler, dikkat çeken araştırmalar, yapay zeka
+      araçları, API ve fiyat değişiklikleri, yapay zekayla ürün geliştirme. Tanıtım yazıları, tekrar
+      eden yorumlar ve önemsiz küçük güncellemeler hariç.
+    source_hints: [ai_models, ai_dev]
+    sources: [hacker_news, latent_space, ars_technica_ai]
+
+  - slug: yazilim-gelistirme
+    title: Yazılım Geliştirme
+    description: Diller, framework'ler, geliştirici araçları ve mühendislik pratikleri.
+    category: Teknoloji
+    criteria: >
+      Yazılım geliştiricilerin bilmesi gereken gelişmeler: programlama dili ve framework sürümleri,
+      geliştirici araçları, kırılan değişiklikler, somut mühendislik deneyimleri. Ürün tanıtımları ve
+      genel görüş yazıları hariç.
+    source_hints: [software]
+    sources: [hn_front_page]
+
+  - slug: bulut-devops
+    title: Bulut ve DevOps
+    description: AWS, Azure, Google Cloud, Kubernetes ve altyapı.
+    category: Teknoloji
+    criteria: >
+      Bulut sağlayıcıları, Kubernetes, container, veri tabanı ve altyapı araçlarındaki önemli duyurular:
+      yeni servisler, genel kullanıma açılan özellikler, fiyat ve limit değişiklikleri, kesintiler.
+    source_hints: [cloud_devops]
+
+  - slug: siber-guvenlik
+    title: Siber Güvenlik
+    description: Açıklar, saldırılar ve Türkiye'deki siber olaylar.
+    category: Güvenlik
+    criteria: >
+      Kurumların harekete geçmesini gerektiren güvenlik haberleri: aktif istismar edilen açıklar,
+      kritik yamalar, veri sızıntıları, fidye yazılımı saldırıları, Türkiye'yi etkileyen siber olaylar.
+    source_hints: [security]
+    sources: [siberbulten, bleepingcomputer, krebsonsecurity]
+
+  - slug: girisim-yatirim
+    title: Girişim ve Yatırım
+    description: Türkiye ve dünyada yatırımlar, satın almalar, girişim ekosistemi.
+    category: İş Dünyası
+    criteria: >
+      Girişimlerin aldığı yatırımlar, satın almalar ve birleşmeler, halka arzlar, yatırım fonları,
+      Türkiye girişim ekosistemindeki önemli gelişmeler. Etkinlik duyuruları ve röportaj tanıtımları hariç.
+    sources: [webrazzi, egirisim, techcrunch_startups, techmeme]
+
+  - slug: e-ticaret-pazarlama
+    title: E-ticaret ve Pazarlama
+    description: Perakende, pazaryerleri, dijital pazarlama ve reklam sektörü.
+    category: İş Dünyası
+    criteria: >
+      E-ticaret, perakende ve pazarlama profesyonellerini ilgilendiren gelişmeler: pazaryeri ve platform
+      değişiklikleri, düzenlemeler, büyük markaların stratejileri, reklam ve dijital pazarlama
+      sektöründeki önemli hamleler. Tek bir reklam filmi tanıtımı ve atama haberleri hariç.
+    sources: [marketing_turkiye, digitalage, retaildive, ecommercenews_eu, webrazzi]
+
+  - slug: ekonomi-finans
+    title: Ekonomi ve Finans
+    description: Türkiye ekonomisi, piyasalar, para politikası ve şirketler.
+    category: Ekonomi
+    criteria: >
+      Türkiye ekonomisi ve piyasaları hakkında karar vericileri ilgilendiren haberler: Merkez Bankası
+      ve faiz kararları, enflasyon ve büyüme verileri, kur ve borsa hareketleri, vergi ve teşvik
+      düzenlemeleri, büyük şirket haberleri. Siyaset, magazin, sağlık ve günlük yaşam haberleri hariç.
+    sources: [bloomberght, aa_ekonomi, dunya, ntv_ekonomi, trt_ekonomi]

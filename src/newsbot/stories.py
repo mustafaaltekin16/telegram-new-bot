@@ -179,7 +179,7 @@ def primary_item(conn: sqlite3.Connection, story_id: int, app: AppConfig) -> sql
     members = conn.execute("SELECT * FROM items WHERE story_id = ? ORDER BY id", (story_id,)).fetchall()
     if not members:
         return None
-    return min(members, key=lambda row: (_tier(app, row), row["status"] != "triaged", row["id"]))
+    return min(members, key=lambda row: (not _trusted(app, row), _tier(app, row), row["status"] != "triaged", row["id"]))
 
 
 def discussion_link(conn: sqlite3.Connection, story_id: int) -> tuple[str, int] | None:
@@ -230,3 +230,24 @@ def _attach(conn: sqlite3.Connection, item_id: int, story_id: int, status: str) 
 def _tier(app: AppConfig, row: sqlite3.Row) -> int:
     source = app.source(row["source_id"])
     return source.tier if source else 2
+
+
+def _trusted(app: AppConfig, row: sqlite3.Row) -> bool:
+    source = app.source(row["source_id"])
+    return source.trusted if source else False
+
+
+def create_story(conn: sqlite3.Connection, item: sqlite3.Row, now: datetime, status: str = "tracked") -> int:
+    """Tek haberden yeni hikâye açar (LLM'siz; web ürününün kümelemesi). Haber hikâyeye bağlanır.
+    Çağıran taraf işlemi (tx) açmış olmalıdır."""
+    cursor = conn.execute(
+        "INSERT INTO stories (primary_item_id, title_en, title_norm, no_instant, status, first_seen_at, last_seen_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            item["id"], item["title"], item["title_norm"], int(item["no_instant"]), status,
+            item["published_at"] or to_iso(now), to_iso(now),
+        ),
+    )
+    story_id = cursor.lastrowid
+    _attach(conn, item["id"], story_id, "clustered")
+    return story_id

@@ -21,8 +21,8 @@ from .managed_sources import (
     SourceError,
     add_source,
     discover_feed,
-    effective_sources,
     is_managed,
+    refresh_sources,
     remove_source,
     set_enabled,
 )
@@ -88,13 +88,6 @@ def commands_for(role: str) -> list[tuple[str, str]]:
 
 def is_paused(ctx: Context) -> bool:
     return kv_get(ctx.conn, PAUSED_KEY) == "1"
-
-
-def refresh_sources(ctx: Context) -> None:
-    """Veritabanındaki kaynak ayarlarını çalışan yapılandırmaya uygular."""
-    if ctx.base_sources is None:
-        ctx.base_sources = list(ctx.app.sources)
-    ctx.app.sources = effective_sources(ctx.base_sources, ctx.conn)
 
 
 # --- komutlar -----------------------------------------------------------------

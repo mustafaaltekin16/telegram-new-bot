@@ -1,0 +1,44 @@
+# Web ürününün yapay zeka sağlayıcıları. Hepsi ücretsiz katmanla kullanılır.
+#
+# Anahtarlar .env dosyasındadır: GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY.
+# Anahtarı olmayan sağlayıcı kullanılmaz; en az biri gerekli.
+#
+# ÖNEMLİ: ücretsiz katmanların günlük sınırları ve model adları sık değişir. Kurulumda her
+# sağlayıcının panelinden güncel sınırı ve model adını okuyup aşağıya yazın. daily_budget, panelde
+# görünen günlük istek sınırından biraz düşük tutulmalıdır.
+#
+#   kind                  gemini | openai (OpenAI uyumlu sohbet API'si)
+#   daily_budget          günde en fazla bu kadar istek (sayaç Pasifik saatine göre sıfırlanır)
+#   min_interval_seconds  iki istek arası en az bekleme (dakikalık sınırı aşmamak için)
+#   writer_reserve        günün son bu kadar isteği yalnızca yazıma ayrılır
+#   json_mode             sağlayıcı response_format=json_object destekliyorsa true
+
+providers:
+  - name: gemini
+    kind: gemini
+    model: gemini-3.5-flash-lite
+    daily_budget: 200
+    min_interval_seconds: 8
+    writer_reserve: 30
+
+  - name: groq
+    kind: openai
+    base_url: https://api.groq.com/openai/v1
+    model: llama-3.3-70b-versatile        # panelde güncel adı doğrulayın
+    daily_budget: 800
+    min_interval_seconds: 3
+
+  - name: openrouter
+    kind: openai
+    base_url: https://openrouter.ai/api/v1
+    model: deepseek/deepseek-chat-v3-0324:free   # ":free" modeller; günde ~50 istek
+    daily_budget: 45
+    min_interval_seconds: 4
+    json_mode: false
+
+# İş türüne göre sağlayıcı sırası. Önce gelen denenir; kullanılamazsa sıradakine geçilir.
+routes:
+  match: [groq, gemini, openrouter]       # çok sayıda kısa karar: hızlı ve bol kotalı olan önce
+  writer: [gemini, openrouter, groq]      # Türkçe yazım: Türkçesi en iyi olan önce
+  agent: [gemini, groq, openrouter]       # ajan kurulumu ve önizleme: kullanıcı bekliyor
+  default: [gemini, groq, openrouter]

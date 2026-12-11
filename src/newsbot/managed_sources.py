@@ -72,6 +72,13 @@ def effective_sources(base: list[SourceConfig], conn: sqlite3.Connection) -> lis
     return result
 
 
+def refresh_sources(ctx) -> None:
+    """Veritabanındaki kaynak ayarlarını çalışan yapılandırmaya uygular (`ctx`: pipeline.Context)."""
+    if ctx.base_sources is None:
+        ctx.base_sources = list(ctx.app.sources)
+    ctx.app.sources = effective_sources(ctx.base_sources, ctx.conn)
+
+
 def is_managed(conn: sqlite3.Connection, source_id: str) -> bool:
     row = conn.execute("SELECT config_json FROM source_settings WHERE source_id = ?", (source_id,)).fetchone()
     return bool(row and row["config_json"])

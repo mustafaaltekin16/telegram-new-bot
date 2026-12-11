@@ -1,0 +1,32 @@
+# Web ürününün ek kaynakları. Gazetenin kaynakları (config/sources.yaml) da kullanılır; buradakiler
+# ilk kitlenin (işi gereği takip edenler) diğer alanları içindir. Kullanıcıların ajan kurarken
+# eklediği siteler veritabanında durur, buraya yazılmaz.
+#
+# lang: tr olan kaynağın haberleri zaten Türkçe olduğu için çeviri yazımı yapılmaz.
+
+sources:
+  # Girişim ve yatırım
+  - {id: egirisim, name: Egirişim, kind: feed, url: "https://egirisim.com/feed/", group: egirisim, lang: tr, poll_minutes: 30}
+  - {id: techcrunch_startups, name: TechCrunch Startups, kind: feed, url: "https://techcrunch.com/category/startups/feed/", group: techcrunch, lang: en, poll_minutes: 30}
+
+  # E-ticaret ve pazarlama
+  - {id: marketing_turkiye, name: Marketing Türkiye, kind: feed, url: "https://www.marketingturkiye.com.tr/feed/", group: marketing_turkiye, lang: tr, poll_minutes: 60}
+  - {id: digitalage, name: Digital Age, kind: feed, url: "https://www.digitalage.com.tr/feed/", group: digitalage, lang: tr, poll_minutes: 30}
+  - {id: retaildive, name: Retail Dive, kind: feed, url: "https://www.retaildive.com/feeds/news/", group: retaildive, lang: en, poll_minutes: 60}
+  - {id: ecommercenews_eu, name: Ecommerce News Europe, kind: feed, url: "https://ecommercenews.eu/feed/", group: ecommercenews_eu, lang: en, poll_minutes: 120}
+
+  # Ekonomi ve finans
+  - {id: bloomberght, name: Bloomberg HT, kind: feed, url: "https://www.bloomberght.com/rss", group: bloomberght, lang: tr, poll_minutes: 20, daily_cap: 60}
+  - {id: aa_ekonomi, name: Anadolu Ajansı Ekonomi, kind: feed, url: "https://www.aa.com.tr/tr/rss/default?cat=ekonomi", group: aa, lang: tr, tier: 1, poll_minutes: 20, daily_cap: 60}
+  - {id: dunya, name: Dünya, kind: feed, url: "https://www.dunya.com/rss", group: dunya, lang: tr, poll_minutes: 30, daily_cap: 60}
+  - {id: ntv_ekonomi, name: NTV Ekonomi, kind: feed, url: "https://www.ntv.com.tr/ekonomi.rss", group: ntv, lang: tr, poll_minutes: 30, daily_cap: 40}
+  - {id: trt_ekonomi, name: TRT Haber Ekonomi, kind: feed, url: "https://www.trthaber.com/ekonomi_articles.rss", group: trt, lang: tr, poll_minutes: 30, daily_cap: 60}
+
+  # Siber güvenlik
+  - {id: siberbulten, name: Siber Bülten, kind: feed, url: "https://www.siberbulten.com/feed/", group: siberbulten, lang: tr, poll_minutes: 60}
+  - {id: bleepingcomputer, name: BleepingComputer, kind: feed, url: "https://www.bleepingcomputer.com/feed/", group: bleepingcomputer, lang: en, poll_minutes: 30}
+  - {id: krebsonsecurity, name: Krebs on Security, kind: feed, url: "https://krebsonsecurity.com/feed/", group: krebs, lang: en, poll_minutes: 120}
+
+# Gazetenin kaynaklarına üründe uygulanan değişiklikler.
+patch:
+  webrazzi: {lang: tr}

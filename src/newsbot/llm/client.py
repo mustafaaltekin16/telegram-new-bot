@@ -130,7 +130,12 @@ class LLMClient:
         writer_reserve: int,
         min_interval_seconds: float,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        name: str | None = None,
     ) -> None:
+        # `name` verilirse istemci bir sağlayıcı havuzunun üyesidir: bütçesi ve ara verme durumu
+        # yalnızca kendi kullanımından sayılır. Verilmezse (gazete) tüm kullanım tek bütçedir.
+        self.name = name
+        self._blocked_key = BLOCKED_UNTIL_KEY if name is None else f"{BLOCKED_UNTIL_KEY}:{name}"
         self._backend = backend
         self._conn = conn
         self._clock = clock
@@ -144,7 +149,7 @@ class LLMClient:
 
     def unavailable_reason(self, purpose: str) -> str | None:
         """İstek atılamayacaksa nedenini, atılabilecekse None döner."""
-        blocked_until = kv_get(self._conn, BLOCKED_UNTIL_KEY)
+        blocked_until = kv_get(self._conn, self._blocked_key)
         if blocked_until and from_iso(blocked_until) > self._clock.now():
             return "blocked_after_errors"
         # Son istekler yazara ayrılır: triage ya da uzun okuma bütçeyi bitirirse gönderiler yazılamaz.
@@ -165,11 +170,23 @@ class LLMClient:
         return self.requests_today() < allowed
 
     def requests_today(self) -> int:
-        row = self._conn.execute(
-            "SELECT COALESCE(SUM(requests), 0) FROM llm_usage WHERE pacific_date = ?",
-            (pacific_date(self._clock.now()),),
-        ).fetchone()
-        return row[0]
+        day = pacific_date(self._clock.now())
+        if self.name is None:
+            row = self._conn.execute("SELECT COALESCE(SUM(requests), 0) FROM llm_usage WHERE pacific_date = ?", (day,))
+        else:
+            row = self._conn.execute(
+                "SELECT COALESCE(SUM(requests), 0) FROM llm_usage WHERE pacific_date = ? AND provider = ?",
+                (day, self.name),
+            )
+        return row.fetchone()[0]
+
+    @property
+    def daily_budget(self) -> int:
+        return self._daily_budget
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     async def generate(self, purpose: str, system: str, user: str, schema: type[SchemaT]) -> SchemaT:
         async with self._lock:
@@ -231,6 +248,7 @@ class LLMClient:
                 "llm request completed",
                 _event="llm.request",
                 purpose=purpose,
+                provider=self.name,
                 model=self._model,
                 outcome=outcome,
                 attempts=attempts,
@@ -246,13 +264,13 @@ class LLMClient:
         self._last_request_at = time.monotonic()
 
     def _block_for(self, duration: timedelta) -> None:
-        kv_set(self._conn, BLOCKED_UNTIL_KEY, to_iso(self._clock.now() + duration))
+        kv_set(self._conn, self._blocked_key, to_iso(self._clock.now() + duration))
 
     def _record(self, purpose: str, **increments: int) -> None:
         columns = {"requests": 0, "tokens_in": 0, "tokens_out": 0, "http_429": 0, **increments}
         self._conn.execute(
-            "INSERT INTO llm_usage (pacific_date, model, purpose, requests, tokens_in, tokens_out, http_429) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pacific_date, model, purpose) DO UPDATE SET "
+            "INSERT INTO llm_usage (pacific_date, model, purpose, requests, tokens_in, tokens_out, http_429, provider) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pacific_date, model, purpose) DO UPDATE SET "
             "requests = requests + excluded.requests, tokens_in = tokens_in + excluded.tokens_in, "
             "tokens_out = tokens_out + excluded.tokens_out, http_429 = http_429 + excluded.http_429",
             (
@@ -263,5 +281,6 @@ class LLMClient:
                 columns["tokens_in"],
                 columns["tokens_out"],
                 columns["http_429"],
+                self.name or "gemini",
             ),
         )

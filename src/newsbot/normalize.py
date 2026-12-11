@@ -75,7 +75,10 @@ def is_http_url(url: str) -> bool:
 
 
 def title_tokens(title: str) -> list[str]:
-    text = unicodedata.normalize("NFKC", title).lower()
+    """Başlığın küçük harfli ASCII belirteçleri. Türkçe harfler karşılığına indirilir, diğer aksanlar
+    atılır; yoksa "açıkladı" "a klad" gibi parçalara bölünür ve benzerlik hesabı bozulur."""
+    text = fold_tr(unicodedata.normalize("NFKC", title))
+    text = "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
     return _TOKEN_RE.findall(text)
 
 
@@ -174,3 +177,15 @@ _FOLD = str.maketrans("çğıöşüâîû", "cgiosuaiu")
 def fold_tr(text: str) -> str:
     """Arama ve eşleştirme için sadeleştirme: küçük harf, Türkçe harfler ASCII karşılığına."""
     return text.replace("İ", "i").replace("I", "ı").lower().translate(_FOLD)
+
+
+SHORT_TERM = 3  # bu uzunluğa kadar olan kelimeler tam eşleşmelidir ("go", "ai", "k8s")
+
+
+def term_matches(term_fold: str, haystack: str) -> bool:
+    """Sadeleştirilmiş kelime, sadeleştirilmiş metinde kelime başından itibaren geçiyor mu
+    ("kubernetes" -> "kubernetes'in"). Çok kısa kelimeler tam eşleşmelidir ("go", "google" içinde aranmaz)."""
+    pattern = r"(?<![a-z0-9])" + re.escape(term_fold)
+    if len(term_fold) <= SHORT_TERM:
+        pattern += r"(?![a-z0-9])"
+    return re.search(pattern, haystack) is not None

@@ -70,6 +70,9 @@ class SourceConfig(BaseModel):
     rollup_url: str | None = None  # rollup haberinin linki
     rollup_style: Literal["releases", "list"] = "releases"  # toplu haberin başlığı: sürüm aralığı ya da kayıt listesi
     section_hint: str | None = None  # kaynağın olağan bölümü; modele ipucu olarak verilir
+    # Kullanıcının eklediği kaynak güvenilir sayılmaz: hikâyenin ana linki olmaz, düzenli ifade alamaz.
+    trusted: bool = True
+    lang: str | None = None  # içerik dili ("tr", "en"); Türkçe kaynakta çeviri yazımı atlanabilir
 
     @field_validator("keywords_allow", "keywords_deny")
     @classmethod

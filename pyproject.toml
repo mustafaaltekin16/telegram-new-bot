@@ -39,9 +39,11 @@ Issues = "https://github.com/mustafaaltekin16/telegram-new-bot/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+web = ["fastapi>=0.115", "uvicorn>=0.30"]
 
 [project.scripts]
 newsbot = "newsbot.cli:main"
+haber = "newsbot.product.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/newsbot"]
@@ -59,3 +61,7 @@ target-version = "py312"
 # Hata yakalayan kurallar; uzun satırlar ve biçim zorunlu tutulmaz.
 select = ["E", "F", "W", "B"]
 ignore = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI bağımlılıkları varsayılan değerde çağrılır.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

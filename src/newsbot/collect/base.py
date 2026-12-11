@@ -41,12 +41,29 @@ class FetchResult:
     not_modified: bool = False
 
 
-def make_http_client() -> httpx.AsyncClient:
+class BlockedAddress(httpx.RequestError):
+    """İstek genel ağda olmayan bir adrese gidiyordu (yerel ağ, localhost, bulut meta verisi)."""
+
+
+async def _require_public(request: httpx.Request) -> None:
+    from ..extract import is_public_http_url
+
+    if not await is_public_http_url(str(request.url)):
+        raise BlockedAddress("adres genel ağda değil", request=request)
+
+
+def make_http_client(
+    *, public_only: bool = False, transport: httpx.AsyncBaseTransport | None = None
+) -> httpx.AsyncClient:
+    """`public_only`: her istek, yönlendirmelerin her adımı dahil, gönderilmeden önce denetlenir.
+    Kullanıcıların girdiği adresleri çeken süreçler (web ürünü) böyle bir istemci kullanır."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(20.0, connect=10.0),
         follow_redirects=True,
         max_redirects=5,
         headers={"User-Agent": USER_AGENT},
+        event_hooks={"request": [_require_public]} if public_only else None,
+        transport=transport,
     )
 
 

@@ -86,6 +86,9 @@ class Context:
     dry_run: bool = False
     heartbeat: Callable[[], None] = lambda: None
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+    # Toplama sırasında etkilenen hikâyeye uygulanan karar. Gazete bölüm eşiğiyle yönlendirir;
+    # web ürünü hikâyeyi kanallarla eşleştirdiği için burada bir şey yapmaz (None).
+    on_story_touched: Callable[[sqlite3.Connection, int, AppConfig, datetime], None] | None = route_story
 
     @property
     def chat_id(self) -> str:
@@ -108,14 +111,12 @@ class SourceReport:
     duration_ms: int = 0
 
 
-async def tick(ctx: Context) -> dict:
-    """Bir döngü çalıştırır ve özetini döner. Bir aşamanın hatası diğerlerini durdurmaz."""
-    structlog.contextvars.bind_contextvars(request_id=uuid.uuid4().hex[:12])
-    started = time.monotonic()
-    summary: dict = {}
-    failed_stages: list[str] = []
+Stage = tuple[str, Callable[[], Awaitable[dict]]]
 
-    stages: list[tuple[str, Callable[[], Awaitable[dict]]]] = [
+
+async def tick(ctx: Context) -> dict:
+    """Gazetenin bir döngüsünü çalıştırır ve özetini döner."""
+    stages: list[Stage] = [
         ("inbox", lambda: inbox_stage(ctx)),
         ("shares", lambda: shares_stage(ctx)),
         ("collect", lambda: collect_stage(ctx)),
@@ -130,6 +131,15 @@ async def tick(ctx: Context) -> dict:
         ("follows", lambda: follows_stage(ctx)),
         ("housekeeping", lambda: housekeeping_stage(ctx)),
     ]
+    return await run_stages(ctx, stages)
+
+
+async def run_stages(ctx: Context, stages: list[Stage]) -> dict:
+    """Aşamaları sırayla çalıştırır ve özetini döner. Bir aşamanın hatası diğerlerini durdurmaz."""
+    structlog.contextvars.bind_contextvars(request_id=uuid.uuid4().hex[:12])
+    started = time.monotonic()
+    summary: dict = {}
+    failed_stages: list[str] = []
     try:
         apply_dynamic_log_level(ctx.conn, ctx.settings.log_level)
         for name, stage in stages:
@@ -505,8 +515,9 @@ def _record_success(ctx: Context, source: SourceConfig, result: FetchResult, dur
     with tx(ctx.conn):
         if not result.not_modified:
             stats = ingest_items(ctx.conn, source, result.items, ctx.app, now)
-            for story_id in stats.touched_stories:
-                route_story(ctx.conn, story_id, ctx.app, now)
+            if ctx.on_story_touched is not None:
+                for story_id in stats.touched_stories:
+                    ctx.on_story_touched(ctx.conn, story_id, ctx.app, now)
             report.new, report.by_status = stats.new, stats.by_status
             if stats.flood:
                 log.warning(

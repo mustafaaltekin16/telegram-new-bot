@@ -53,6 +53,8 @@ async def try_write(
     app: AppConfig,
     clock: Clock,
     story_ids: list[int],
+    *,
+    system: str = WRITER_SYSTEM,
 ) -> WriterStats:
     """`write_stories`'i çalıştırır; LLM kullanılamıyorsa nedenini `stats.error` içinde döner.
     Çağıran taraf eksik kalan metinlere göre bekler ya da kaynak dilindeki başlıkla devam eder."""
@@ -63,7 +65,7 @@ async def try_write(
 
     stats.attempted = True
     try:
-        stats = await write_stories(conn, llm, http, app, clock, story_ids)
+        stats = await write_stories(conn, llm, http, app, clock, story_ids, system=system)
         stats.attempted = True
     except LLMError as exc:
         stats.error = type(exc).__name__  # ayrıntı istemcinin llm.request satırında
@@ -88,6 +90,8 @@ async def write_stories(
     app: AppConfig,
     clock: Clock,
     story_ids: list[int],
+    *,
+    system: str = WRITER_SYSTEM,
 ) -> WriterStats:
     """Verilen hikâyelerden Türkçe metni olmayanları yazar. Geçersiz çıktıda ve kalıcı hatada deneme
     sayacı artar; kota ya da geçici kesintide (LLMUnavailable) artmaz. LLMError çağırana yükselir."""
@@ -112,7 +116,7 @@ async def write_stories(
         batch_ids = [row["id"] for row in batch]
         try:
             result = await llm.generate(
-                "writer", WRITER_SYSTEM, json.dumps({"ITEMS": entries}, ensure_ascii=False), WrittenBatch
+                "writer", system, json.dumps({"ITEMS": entries}, ensure_ascii=False), WrittenBatch
             )
         except LLMInvalidOutput:
             _count_attempt(conn, batch_ids)

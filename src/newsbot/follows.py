@@ -8,13 +8,12 @@ sonra çıkar (link gönderiye gider) ve üye başına günlük bir sınırı va
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .clock import local_day_start, to_iso
-from .normalize import fold_tr
+from .normalize import fold_tr, term_matches as matches  # noqa: F401  (eski adla da kullanılır)
 from .observability import get_logger
 from .stories import post_ref, story_url
 from .telegram.format import render_follow_notice
@@ -27,7 +26,6 @@ log = get_logger(__name__)
 
 MIN_CHARS, MAX_CHARS = 2, 40
 WINDOW_HOURS = 24  # bundan eski gönderiler için bildirim çıkmaz
-SHORT_TERM = 3  # bu uzunluğa kadar olan kelimeler tam eşleşmelidir ("go", "ai", "k8s")
 
 
 def clean_term(text: str) -> str | None:
@@ -82,15 +80,6 @@ def popular(conn: sqlite3.Connection, limit: int = 8) -> list[sqlite3.Row]:
         "SELECT MIN(term) AS term, COUNT(*) AS followers FROM follows GROUP BY term_fold "
         "ORDER BY followers DESC, term_fold LIMIT ?", (limit,),
     ).fetchall()
-
-
-def matches(term_fold: str, haystack: str) -> bool:
-    """Kelime, sadeleştirilmiş metinde kelime başından itibaren geçiyor mu ("kubernetes" ->
-    "kubernetes'in"). Çok kısa kelimeler tam eşleşmelidir ("go", "google" içinde aranmaz)."""
-    pattern = r"(?<![a-z0-9])" + re.escape(term_fold)
-    if len(term_fold) <= SHORT_TERM:
-        pattern += r"(?![a-z0-9])"
-    return re.search(pattern, haystack) is not None
 
 
 def haystack_for(story: sqlite3.Row, section_label: str = "") -> str:
